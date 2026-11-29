@@ -4,6 +4,38 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.1.0] — 2026-11-29
+
+### Added — `workspace.clean` and the smaller default prompt surface
+
+- A new `workspace` state, `clean`, sits between `off` and `personal`: it keeps
+  repository conventions, outward prose, and early landing, and drops the design
+  record and meta-skills. It is now the default `workspace` state.
+- `testing` and `framing` now default to `off` instead of `lean` and `full`, so a
+  fresh session starts on the smallest prompt surface. Every earlier state stays
+  selectable by name or environment variable.
+
+### Changed
+
+- `scope_join` no longer refuses when another tool call precedes it in the same
+  turn; the first-call restriction is gone.
+- A `scope_fork` budget key the role cannot hold is stripped instead of refusing
+  the whole batch, and the separate concrete-path check on editor targets is
+  gone, so one stray field no longer loses every sibling fork.
+- A session switch retires the previous station and cancels its fork tree, so
+  forks, ledgers, and identities cannot leak into the next conversation.
+- A steer is routed to the child's own session when one exists; a refused steer
+  no longer spends the child's allowance or marks the message as served.
+- The fence editor and surface watcher were reworked, and a committed skill
+  receipt freezes the turn projection, so `beginJsCall` keeps the exact
+  `{ mode, tools, signature }` the probe showed the model.
+
+### Fixed
+
+- Providers that attach usage only at `message_end` now drive the same gate
+  there as `assistant_message`. The station deduplicates the frame, so usage is
+  neither lost nor counted twice.
+
 ## [11.0.0] — 2026-11-28
 
 ### Added — the host official `/goal` bridge

@@ -1,6 +1,6 @@
 /**
- * Tests for scope_join accepting any position in a turn or js script once a
- * ready child exists, and for per-turn probe projection freezing (`turnProjection`).
+ * Tests for scope_join first-call admission and per-turn probe projection
+ * freezing (`turnProjection`).
  */
 
 import { describe, test, expect } from "bun:test";
@@ -8,6 +8,11 @@ import { handleJoinCall } from "../src/station/join-controls.mjs";
 import { createBracketLedger, markReady, registerFork } from "../src/scope/ledger-brackets.mjs";
 import { SessionStation } from "../src/station/station.mjs";
 import { projectCapabilities } from "../src/station/domain/capabilities.mjs";
+import { executeJoin } from "../src/station/execute.mjs";
+import { createProcessedLedger } from "../src/station/processed-ledger.mjs";
+import { createForkWiring } from "../src/wiring/fork-wiring.mjs";
+import { joinTicket } from "../src/tools/tickets.mjs";
+import { jsTicket } from "../src/tools/js-ticket.mjs";
 
 function ledgerWithReady(id, record = "child done") {
 	const ledger = createBracketLedger();
@@ -51,46 +56,109 @@ function joinCall(id, frameId = null) {
 	return { id, frameId, name: "scope_join", arguments: {} };
 }
 
-describe("scope_join has no positional restriction", () => {
-	test("join as first tool call succeeds", () => {
-		const ledger = ledgerWithReady("child1");
-		const messages = [
-			{ role: "assistant", content: [{ type: "toolCall", id: "call1", name: "scope_join", arguments: {} }] },
-		];
-		const station = stationFor(ledger, messages);
-		const result = handleJoinCall(station, joinCall("call1", "call1"));
-		expect(result.isError).not.toBe(true);
-	});
+describe("scope_join first-tool-call restriction", () => {
+	function message(...calls) {
+		return [{ role: "assistant", content: calls.map(([id, name]) => ({ type: "toolCall", id, name, arguments: {} })) }];
+	}
 
-	test("join after an earlier call in the same js script succeeds", () => {
+	function rejected(ledger, result) {
+		expect(result.isError).toBe(true);
+		expect(result.details?.code).toBe("JOIN_NOT_FIRST_CALL");
+		expect(result.content[0].text).toContain("The tool scope_join does nothing when it is not the first tool call in a turn.");
+		expect(ledger.forks.child1.status).toBe("ready");
+	}
+
+	test("a native first call receives the child", () => {
 		const ledger = ledgerWithReady("child1");
-		const messages = [
-			{
-				role: "assistant",
-				content: [{ type: "toolCall", id: "js1", name: "js", arguments: { code: "await api.read(...); await api.scope_join()" } }],
-			},
-		];
-		const station = stationFor(ledger, messages);
-		const result = handleJoinCall(station, joinCall("js1#1", "js1"));
-		expect(result.isError).not.toBe(true);
+		const result = handleJoinCall(stationFor(ledger, message(["call1", "scope_join"])), joinCall("call1", "call1"));
 		expect(result.details?.result?.record).toBe("child done");
 	});
 
-	test("join in a second concurrent js beat of the same assistant message succeeds", () => {
+	test("a native second call is rejected without taking the child", () => {
 		const ledger = ledgerWithReady("child1");
-		const messages = [
-			{
-				role: "assistant",
-				content: [
-					{ type: "toolCall", id: "js1", name: "js", arguments: { code: "await api.read(...)" } },
-					{ type: "toolCall", id: "js2", name: "js", arguments: { code: "await api.scope_join()" } },
-				],
-			},
-		];
-		const station = stationFor(ledger, messages);
-		const result = handleJoinCall(station, joinCall("js2#0", "js2"));
-		expect(result.isError).not.toBe(true);
-		expect(result.details?.result?.record).toBe("child done");
+		const station = stationFor(ledger, message(["call1", "scope_join"], ["call2", "scope_join"]));
+		rejected(ledger, handleJoinCall(station, joinCall("call2", "call2")));
+	});
+
+	test("the first inner call of the first js tool receives the child", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger, message(["js1", "js"]));
+		expect(handleJoinCall(station, joinCall("js1#0", "js1")).details?.result?.record).toBe("child done");
+	});
+
+	test("a later inner call is rejected without taking the child", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger, message(["js1", "js"]));
+		rejected(ledger, handleJoinCall(station, joinCall("js1#1", "js1")));
+	});
+
+	test("a join in the second concurrent js tool is rejected", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger, message(["js1", "js"], ["js2", "js"]));
+		rejected(ledger, handleJoinCall(station, joinCall("js2#0", "js2")));
+	});
+
+	test("a native join after another tool is rejected", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger, message(["read1", "read"], ["join1", "scope_join"]));
+		rejected(ledger, handleJoinCall(station, joinCall("join1", "join1")));
+	});
+
+	test("a later inner call is rejected even if the assistant message is missing", () => {
+		const ledger = ledgerWithReady("child1");
+		rejected(ledger, handleJoinCall(stationFor(ledger), joinCall("js1#1", "js1")));
+	});
+
+	test("later outer frames are rejected when the assistant message is missing", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger);
+		station.projectionFor = () => ({ mode: "SUBSCOPE", tools: ["scope_join"], signature: "test", state: {} });
+		station.noteOuterToolFrame = SessionStation.prototype.noteOuterToolFrame;
+		station.isNonFirstOuterToolFrame = SessionStation.prototype.isNonFirstOuterToolFrame;
+		SessionStation.prototype.freezeTurnProjection.call(station, station.projectionFor());
+		SessionStation.prototype.beginJsCall.call(station, {}, "js1");
+		SessionStation.prototype.beginJsCall.call(station, {}, "js2");
+		rejected(ledger, handleJoinCall(station, joinCall("js2#0", "js2")));
+	});
+
+	test("a new request resets the first frame without allowing a later join", () => {
+		const ledger = ledgerWithReady("child1");
+		const station = stationFor(ledger);
+		station.projectionFor = () => ({ mode: "SUBSCOPE", tools: ["scope_join"], signature: "test", state: {} });
+		station.noteOuterToolFrame = SessionStation.prototype.noteOuterToolFrame;
+		station.isNonFirstOuterToolFrame = SessionStation.prototype.isNonFirstOuterToolFrame;
+		SessionStation.prototype.freezeTurnProjection.call(station, station.projectionFor());
+		SessionStation.prototype.beginJsCall.call(station, {}, "req1_fork");
+		SessionStation.prototype.freezeTurnProjection.call(station, station.projectionFor());
+		SessionStation.prototype.beginJsCall.call(station, {}, "req2_join");
+		SessionStation.prototype.beginJsCall.call(station, {}, "req2_js2");
+		rejected(ledger, handleJoinCall(station, joinCall("req2_js2#0", "req2_js2")));
+		expect(handleJoinCall(station, joinCall("req2_join#0", "req2_join")).details?.result?.record).toBe("child done");
+	});
+
+	test("two consecutive awaits do not park on the second child", async () => {
+		const ledger = ledgerWithReady("child1");
+		registerFork(ledger, { forkId: "child2", ownerId: "root", levelKey: "root|0|0", fsm: "work", depth: 0 });
+		const station = stationFor(ledger, message(["js1", "js"]));
+		const wiring = createForkWiring();
+		station.processed = createProcessedLedger();
+		station.forkWaitPort = () => ({ registry: wiring.registry, ledger });
+		station.persist = () => true;
+		station.executeJoin = (id, params, ctx, frameId) => executeJoin(station, id, params, ctx, frameId);
+		station.beginJsCall = () => ({ tools: ["scope_join"], state: {} });
+		station.finishJsCall = () => {};
+		const host = { dispatchInnerTool: (_name, id, args, ctx, signal, frameId) => joinTicket(station, id, args, ctx, signal, {}, frameId) };
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 500);
+		try {
+			const result = await jsTicket(station, "js1", { code: "await api.scope_join(); try { await api.scope_join(); } catch (error) { return error.code; }" }, {}, controller.signal, host);
+			expect(result.isError).not.toBe(true);
+			expect(result.content[0].text).toContain("JOIN_NOT_FIRST_CALL");
+			expect(ledger.forks.child1.status).toBe("joined");
+			expect(ledger.forks.child2.status).toBe("running");
+		} finally {
+			clearTimeout(timer);
+		}
 	});
 });
 

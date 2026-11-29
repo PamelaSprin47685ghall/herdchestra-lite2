@@ -21,6 +21,7 @@ import {
 	syncRootUserPrompts,
 } from "./handoff-state.mjs";
 import { insideScopeNudge, rootReturnNudge, stopNudge } from "./texts.mjs";
+import { toolCalls } from "../transcript/index.mjs";
 
 /** The branch's own fork id, or null at the root. */
 function ownerIdOf(station) {
@@ -51,6 +52,7 @@ function onAssistantMessage(station, message, ctx) {
 		// prepareRequest. `closedLeafId` skips pending tool frames; a half-open
 		// turn is never exposed.
 		station.noteSnapshotLeaf?.(ctx);
+		station.noteAuthoritativeFirstToolFrame?.(toolCalls(message)[0]?.id);
 		station.onUsageMessage(message, ctx);
 		// A js call carries its own accounting in `finishJsCall`; the message
 		// event only updates usage and asks whether this turn ended without
@@ -67,6 +69,7 @@ function onMessageEnd(station, event, ctx) {
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return undefined;
 	try {
 		station.noteSnapshotLeaf?.(ctx);
+		station.noteAuthoritativeFirstToolFrame?.(toolCalls(event.message)[0]?.id);
 		station.onUsageMessage(event.message, ctx);
 		station.maybeNudge(event.message, ctx);
 	} catch (error) {

@@ -26,8 +26,6 @@ All notable changes to this extension. The format follows
 
 ### Changed
 
-- `scope_join` no longer refuses when another tool call precedes it in the same
-  turn; the first-call restriction is gone.
 - A `scope_fork` budget key the role cannot hold is stripped instead of refusing
   the whole batch, and the separate concrete-path check on editor targets is
   gone, so one stray field no longer loses every sibling fork.

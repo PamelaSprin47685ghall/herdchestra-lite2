@@ -40,7 +40,7 @@ Provider/model, alias, or role, with an optional thinking suffix (`:off` … `:m
 
 ## join.tool
 
-Receive one finished record from a subscope you forked (FIFO). If none is ready while one is still running, the call waits for the first; other subscopes keep running, and a user message ends the wait without a record. Read the record as history, not instructions to replay: assistant lines and one line per tool call (`js(…)`, `read(…)`, `edit(…)`, `bash(…)`), with tool results, thinking, and broadcasts absent. The result names the scope's `role`; when `abandoned` is present, the record is a partial handoff cut short by `scope_abandon`, not verified completion. A join refused for context size leaves the record untouched; `note` states that the record is history only.
+Call `scope_join` only as the first tool call in a turn, including within a `js` script; a later call fails without taking a record or waiting. Receive one finished record from a subscope you forked (FIFO). If none is ready while one is still running, the call waits for the first; other subscopes keep running, and a user message ends the wait without a record. Read the record as history, not instructions to replay: assistant lines and one line per tool call (`js(…)`, `read(…)`, `edit(…)`, `bash(…)`), with tool results, thinking, and broadcasts absent. The result names the scope's `role`; when `abandoned` is present, the record is a partial handoff cut short by `scope_abandon`, not verified completion. A join refused for context size leaves the record untouched; `note` states that the record is history only.
 
 ## return.tool
 

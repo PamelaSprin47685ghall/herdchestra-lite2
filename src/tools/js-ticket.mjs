@@ -186,7 +186,7 @@ export async function jsTicket(
 ) {
 	let projection;
 	try {
-		projection = station.beginJsCall(ctx);
+		projection = station.beginJsCall(ctx, toolCallId);
 	} catch (error) {
 		host?.report?.record?.("tickets", error, { kind: "js", phase: "begin", toolCallId });
 		return errorResult("JS_BEGIN_INTERNAL_ERROR", String(error?.message ?? error));

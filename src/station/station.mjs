@@ -248,6 +248,7 @@ export class SessionStation {
 		// latest `prepareRequest` probe, so an assistant frame that pushes context
 		// past the midpoint never strips promised tools mid-turn. Never persisted.
 		this.turnProjection = null;
+		this.turnFirstToolFrame = null;
 		this.lastError = null;
 		// One boundary cache: the keyed scan and the per-leaf projection. The
 		// kernel owns the fields; the station owns when they are read and dropped.
@@ -988,10 +989,33 @@ export class SessionStation {
 			tools: Object.freeze([...projection.tools]),
 			signature: projection.signature,
 		});
+		this.turnFirstToolFrame = { armed: true, frameId: null, authoritative: false };
 	}
 
 	resetTurnProjection() {
 		this.turnProjection = null;
+		this.turnFirstToolFrame = null;
+	}
+
+	/** Record the first outer tool frame observed in this turn. */
+	noteOuterToolFrame(frameId) {
+		const turn = this.turnFirstToolFrame;
+		if (turn?.armed && turn.frameId === null && typeof frameId === "string" && frameId !== "") {
+			turn.frameId = frameId;
+		}
+	}
+
+	noteAuthoritativeFirstToolFrame(frameId) {
+		const turn = this.turnFirstToolFrame;
+		if (turn?.armed && typeof frameId === "string" && frameId !== "") {
+			turn.frameId = frameId;
+			turn.authoritative = true;
+		}
+	}
+
+	isNonFirstOuterToolFrame(frameId) {
+		const turn = this.turnFirstToolFrame;
+		return turn?.armed === true && turn.frameId !== null && turn.frameId !== frameId;
 	}
 
 	/**
@@ -1039,7 +1063,8 @@ export class SessionStation {
 	 * comes from the live projection. `ABANDONED` is an external interrupt and
 	 * overrides the freeze immediately.
 	 */
-	beginJsCall(ctx) {
+	beginJsCall(ctx, toolCallId = null) {
+		this.noteOuterToolFrame?.(toolCallId);
 		const live = this.projectionFor(ctx);
 		const frozen = this.turnProjection;
 		if (!frozen) return live;

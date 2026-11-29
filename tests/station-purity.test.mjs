@@ -95,7 +95,7 @@ test("a synchronously throwing steer and prompt capability is recorded, not thro
 		},
 	});
 
-	expect(() => station.deliverSteer("steer")).not.toThrow();
+	expect(station.deliverSteer("steer")).toBe(false);
 	expect(() => station.deliverUserMessage("prompt")).not.toThrow();
 	expect(
 		diagnosticsSnapshot()

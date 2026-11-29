@@ -715,7 +715,7 @@ export class SessionStation {
 			return result;
 		} catch (error) {
 			this.noteError(domain, error);
-			return undefined;
+			return false;
 		}
 	}
 
@@ -763,7 +763,10 @@ export class SessionStation {
 
 	deliverSteer(text, ctx) {
 		if (!text || !this.tickets.canSteer) return false;
-		return this.tickets.steer(text, ctx, this.forkOwnerId() !== null) !== false;
+		const delivery = this.dispatchFireAndForget("tickets", () =>
+			this.tickets.steer(text, ctx, this.forkOwnerId() !== null),
+		);
+		return delivery !== false;
 	}
 
 	/** Send one plain user message; the host starts a turn for it. */

@@ -4,6 +4,22 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.1.2] — 2026-11-29
+
+### Changed
+
+- `scope_join` again refuses a call that is not the turn's first tool call.
+  The refusal covers a second `await api.scope_join()` inside one `js` script
+  and a `js` block that follows another tool call in the same assistant
+  message, and it happens before any record is taken, so the refused call
+  neither consumes a ready child nor waits for a running one.
+- The first-call verdict no longer depends on the transcript already holding
+  the assistant message. An inner call numbered `#1` or later is refused from
+  its own id, and a top-level call falls back to a per-request first-frame
+  record while the message is still being persisted. Each new model request
+  re-arms that record, so a join in a later request of the same run is not
+  mistaken for a later call.
+
 ## [11.1.1] — 2026-11-29
 
 ### Removed

@@ -12,3 +12,4 @@ host-omp-ui/web/bun.lock
 host-omp-ui/web/dist/
 host-omp-ui/web/viewport-fixture/
 local-report-w1.md
+repomix-output.xml

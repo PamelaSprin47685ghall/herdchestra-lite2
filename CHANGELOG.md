@@ -4,6 +4,15 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [11.1.1] — 2026-11-29
+
+### Removed
+
+- The stale `DeepSWE测试方案.md` document was removed; it described a test plan
+  that no longer matches the repository.
+- `repomix-output.xml` is now gitignored; it is a generated artifact and should
+  never have been committed.
+
 ## [11.1.0] — 2026-11-29
 
 ### Added — `workspace.clean` and the smaller default prompt surface

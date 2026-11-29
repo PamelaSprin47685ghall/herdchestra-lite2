@@ -197,12 +197,13 @@ test("the fork receipt describes new work once and lists all unreceived scopes b
 	});
 });
 
-test("the scope_return documentation explains the return-only script and fresh report", () => {
+test("the scope_return documentation explains the sequencing rules and fresh report", () => {
 	// The control-plane prose moved out of the registered tool schema (only
 	// `js` is registered) into the document the system prompt compiles. The
 	// model still reads these guardrails, so they are asserted where they live.
 	const doc = Object.values(loadDoc("tools/fork-join")).join("\n");
-	expect(doc).toContain("Call `scope_return` alone in its script");
+	expect(doc).toContain("Call `scope_return` with fresh `dafny`");
+	expect(doc).toMatch(/never start it while another `api\.\*` call/);
 	expect(doc).toMatch(/replaces the old one on a rewind/);
 	expect(doc).toMatch(/carry forward evidence/);
 	expect(doc).toMatch(/appended to the published record/);

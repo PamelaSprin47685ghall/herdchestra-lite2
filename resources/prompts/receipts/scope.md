@@ -24,7 +24,7 @@ Call `scope_return` before stopping. The oath field is required: pass `continue`
 
 ## root.return-nudge
 
-Call `scope_return` alone with fresh `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, the seal value only if nothing is left to change.
+Call `scope_return` with fresh `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, the seal value only if nothing is left to change.
 
 ## mode.abandoned
 
@@ -55,6 +55,10 @@ Use `scope_return` to submit your record. The oath field is required: `continue`
 ## fork.subscope-return-nudge
 
 Your record is still unpublished. Call `scope_return` with the seal value to hand it to your caller, with `break` to hand it over early with a candid shortfall report, or with `continue` to rewind and continue.
+
+## fork.subscope-probe
+
+Any REPL probe earlier in your inherited context belongs to the upscope or to an earlier turn and is superseded. Trust only the fresh probe printed for this scope after this receipt.
 
 ## fork.subscope-routing
 

@@ -34,9 +34,11 @@ export function finishRewind(station, { rebaseAnchor = false } = {}) {
 	station.clearHostBoundaryScan?.();
 	station.resetDirectoryBaseline?.();
 	station.resetUsageWatermark?.();
-	// The Option 1A turn latch dies with the turn it terminated: a rewind is a
-	// hard boundary, so the reborn generation starts unlatched.
+	// The Option 1A turn latch and per-turn probe projection die with the turn
+	// they belonged to: a rewind is a hard boundary, so the reborn generation
+	// starts unlatched and un-frozen.
 	station.resetTurnTerminated?.();
+	station.resetTurnProjection?.();
 	if (rebaseAnchor && typeof station.anchor?.rebase === "function") {
 		station.anchor.rebase();
 	} else {

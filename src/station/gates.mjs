@@ -108,12 +108,21 @@ function prepareRequest(station, ctx, previous, history) {
 	station.noteSnapshotLeaf?.(ctx);
 	const restore = station.tickets?.restoreScopedModel;
 	const req = restore && station.state.modelRecovery && station.takePendingModelSwitch(ctx);
-	const receipt = (message) =>
-		receiptMatches(station, message, ctx) ? message : station.skillReceipt(ctx);
-	// `skillReceipt` builds the receipt synchronously before dispatch.
+	const receipt = (message) => {
+		if (receiptMatches(station, message, ctx)) {
+			station.freezeTurnProjection?.(station.projectionFor(ctx));
+			return message;
+		}
+		return station.skillReceipt(ctx);
+	};
+	// `skillReceipt` builds the receipt synchronously before dispatch; when a
+	// committed receipt still matches, freeze the current projection as well so
+	// `beginJsCall` keeps the exact `{ mode, tools, signature }` the probe shows.
 	const next = req
 		? null
-		: receiptMatches(station, previous, ctx) ? previous : station.skillReceipt(ctx);
+		: receiptMatches(station, previous, ctx)
+			? (station.freezeTurnProjection?.(station.projectionFor(ctx)), previous)
+			: station.skillReceipt(ctx);
 	// Tail position: the restore ticket.
 	if (req) return restore(station, ctx, req, previous, receipt);
 	return next;
@@ -357,6 +366,7 @@ function onSessionStop(station, ctx, evidence = null) {
   	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return;
     	clearPendingRootRewind(station);
     	station.resetTurnTerminated?.();
+    	station.resetTurnProjection?.();
     	// The destination session restores its own modes; this process's mirror is
   	// stale until the host reports the new state.
   	station.resetGoalFallbackState?.();
@@ -373,6 +383,7 @@ function onSessionCompact(station, ctx) {
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return;
   	clearPendingRootRewind(station);
   	station.resetTurnTerminated?.();
+  	station.resetTurnProjection?.();
   	truncateForHostBoundary(station.state);
 	station.markHostBoundaryCurrent(station.contextMessages());
 	station.resetDirectoryBaseline?.();
@@ -405,6 +416,7 @@ function onBeforeAgentStart(station, event, ctx) {
 	if (policy === READ_ONLY_SUBAGENT) return result;
 	station.consumeRewoundTurn?.();
 	station.resetTurnTerminated?.();
+	station.resetTurnProjection?.();
 	const contextMessages = station.contextMessages();
 	// The host selects the provider model before it calls the context hook.
 	station.noteHostBoundary(contextMessages);

@@ -44,7 +44,7 @@ Receive one finished record from a subscope you forked (FIFO). If none is ready 
 
 ## return.tool
 
-Call `scope_return` alone in its script. The oath field is required (except when abandoned): `continue` rewinds and continues; `break` leaves early — a subscope publishes only after the candor demanded below, while root rewinds instead; the seal value seals the record for your caller to receive with `scope_join`, and any unreceived subscopes you own transfer to your caller or the nearest live receiver above it. When this scope has been abandoned, `scope_return` never rewinds and delivers immediately regardless of the oath field. The call ends the turn: any later `api.*` call throws.
+Call `scope_return` with fresh `dafny`. It may follow calls that already completed in the same script — they took effect and were billed, and a rewind does not undo them — but never start it while another `api.*` call in the same script is still in flight: await them first. Once it commits, the turn is over for this scope, and every later `api.*` call fails, here and in any concurrent `js` beat of the same message; the first `scope_return` to land wins. The oath field is required (except when abandoned): `continue` rewinds and continues; `break` leaves early — a subscope publishes only after the candor demanded below, while root rewinds instead; the seal value seals the record for your caller to receive with `scope_join`, and any unreceived subscopes you own transfer to your caller or the nearest live receiver above it. When this scope has been abandoned, `scope_return` never rewinds and delivers immediately regardless of the oath field. The call ends the turn: any later `api.*` call throws.
 
 ## return.dafny
 

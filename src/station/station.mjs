@@ -244,6 +244,10 @@ export class SessionStation {
 		// Transient Option 1A turn latch: set the moment any `scope_return` result
 		// carries `stopLoop: true`, reset only at turn boundaries. Never persisted.
 		this.terminatedTurn = false;
+		// Per-turn capability triple (`{ mode, tools, signature }`) promised by the
+		// latest `prepareRequest` probe, so an assistant frame that pushes context
+		// past the midpoint never strips promised tools mid-turn. Never persisted.
+		this.turnProjection = null;
 		this.lastError = null;
 		// One boundary cache: the keyed scan and the per-leaf projection. The
 		// kernel owns the fields; the station owns when they are read and dropped.
@@ -974,6 +978,20 @@ export class SessionStation {
 		this.terminatedTurn = false;
 	}
 
+	/** Freeze the `{ mode, tools, signature }` triple promised by this turn's probe. */
+	freezeTurnProjection(projection) {
+		if (!projection || typeof projection !== "object") return;
+		this.turnProjection = Object.freeze({
+			mode: projection.mode,
+			tools: Object.freeze([...projection.tools]),
+			signature: projection.signature,
+		});
+	}
+
+	resetTurnProjection() {
+		this.turnProjection = null;
+	}
+
 	/**
 	 * A live, side-effect-free state view for the js sandbox: same projection
 	 * inputs as `projectionFor` but never stages directory metadata, so reading
@@ -1012,9 +1030,24 @@ export class SessionStation {
 	 * Pre-check of one js beat: the frozen projection the ticket binds into the
 	 * vm. Returns `{ mode, tools, state, signature }`; the ticket reads `tools`
 	 * and `state`.
+	 *
+	 * When `prepareRequest` froze `turnProjection` for this turn, `mode`,
+	 * `tools`, and `signature` stay faithful to the probe the model read even if
+	 * the assistant frame itself pushed context past the midpoint, while `state`
+	 * comes from the live projection. `ABANDONED` is an external interrupt and
+	 * overrides the freeze immediately.
 	 */
 	beginJsCall(ctx) {
-		return this.projectionFor(ctx);
+		const live = this.projectionFor(ctx);
+		const frozen = this.turnProjection;
+		if (!frozen) return live;
+		if (live.mode === "ABANDONED" && frozen.mode !== "ABANDONED") return live;
+		return Object.freeze({
+			...live,
+			mode: frozen.mode,
+			tools: frozen.tools,
+			signature: frozen.signature,
+		});
 	}
 
 	/**
@@ -1736,6 +1769,7 @@ export class SessionStation {
 	 */
 	skillReceipt(ctx) {
 		const projection = this.projectionFor(ctx);
+		this.freezeTurnProjection?.(projection);
 		// The kernel advances the printed tool set and renders the receipt; the
 		// directory snapshot it printed is staged as the next baseline candidate,
 		// which only becomes the baseline once a real reply lands.

@@ -94,7 +94,7 @@ Pass `signed_sealed_hands_off_nothing_left_on_the_table` as one of three values:
 
 ## mixed-return
 
-`scope_return` must be the only call in its script: call it alone.
+`scope_return` may follow calls that already completed in the same script: they took effect and were billed, and a rewind does not undo them. It may not start while another `api.*` call in the same script is still in flight — await them first. Once it commits, the turn is over for this scope, and every later `api.*` call fails, here and in any concurrent `js` beat of the same message.
 
 ## return-unreceived
 

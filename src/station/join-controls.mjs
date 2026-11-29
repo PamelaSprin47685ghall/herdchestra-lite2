@@ -8,7 +8,6 @@ import { releaseRecordText, takeReady, unreceivedChildren } from "../scope/ledge
 import { publicScopeId } from "../scope/scope-id.mjs";
 import { errorResult, textResult } from "../tools/results.mjs";
 import { loadDoc, render } from "../prompts/index.mjs";
-import { toolCalls } from "../transcript/index.mjs";
 import {
   admitJoin,
   frameOf,
@@ -22,23 +21,6 @@ import { processedOf } from "./domain/tool-call-ledger.mjs";
 const E = loadDoc("errors");
 
 export function handleJoinCall(station, call, options = {}) {
-  // Check if scope_join is the first tool call in this turn
-  const frame = frameOf(call);
-  if (frame && typeof station.assistantForToolCall === "function") {
-    const found = station.assistantForToolCall(frame);
-    if (found?.message) {
-      const calls = toolCalls(found.message);
-      const ownId = typeof call?.id === "string" ? call.id : frame;
-      const isFirstInFrame = ownId === frame || ownId === `${frame}#0`;
-      if (calls.length > 0 && (calls[0].id !== frame || !isFirstInFrame)) {
-        return errorResult(
-          "JOIN_NOT_FIRST_CALL",
-          "The tool scope_join does nothing when it is not the first tool call in a turn.",
-        );
-      }
-    }
-  }
-
   const ledger = ledgerOf(station);
   if (!ledger) {
     return errorResult("FORK_LEDGER_UNAVAILABLE", E["fork-ledger-unavailable"]);

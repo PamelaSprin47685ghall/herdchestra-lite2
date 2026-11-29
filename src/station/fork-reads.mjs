@@ -316,6 +316,7 @@ function childReceiptText(spec) {
   }
   lines.push(
     render(S["fork.subscope-return"], { callerPath }),
+    S["fork.subscope-probe"],
     S["fork.subscope-routing"],
   );
   // The identity line sits directly under the receipt's first physical line,

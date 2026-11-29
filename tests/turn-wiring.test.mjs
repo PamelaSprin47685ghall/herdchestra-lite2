@@ -207,20 +207,9 @@ describe("message_end does not treat a user message as a turn", () => {
 				this[event] = handler;
 			},
 		};
-		wireHooks(pi, {
-			station: () => ({
-				onUsageMessage: (message) => seen.push(message.role),
-				noteScopeRequest() {},
-				beginRequestSample() {},
-				onAssistantMessage() {},
-				onToolCall() {},
-				onContext() {},
-				onBeforeAgentStart() {},
-				onSessionSwitch() {},
-				onSessionCompact() {},
-			}),
-			stationForStop: () => ({ onSessionStop() {} }),
-		});
+		const bound = station();
+		bound.onUsageMessage = (message) => seen.push(message.role);
+		wireHooks(pi, { station: () => bound });
 		pi.message_end({ message: { role: "user" } }, {});
 		pi.message_end({ message: { role: "assistant", id: "a" } }, {});
 		expect(seen).toEqual(["assistant"]);

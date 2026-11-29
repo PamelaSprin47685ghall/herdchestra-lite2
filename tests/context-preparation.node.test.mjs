@@ -599,11 +599,14 @@ test("structural tail matches must be unique and known input roles remain pendin
 	assert.deepEqual(splitRequestHistory(pending, []).pending, pending);
 });
 
-test("a receipt whose branch journal disagrees degrades instead of killing the turn", async () => {
+test("a receipt whose branch journal disagrees degrades to an ephemeral wire probe", async () => {
 	// A fork child inherits the parent's prefix, while its own branch journal
-	// starts at the fork. The receipt cannot be placed, but the request is
-	// still valid: the hook must record the refusal and leave the context as
-	// it found it, or the child sits on "Working…" forever.
+	// starts at the fork. The receipt cannot be committed, but dropping it
+	// would leave an inherited upscope probe — printed with another scope's
+	// role and tools — as the only probe the child ever sees. The hook degrades
+	// to an ephemeral wire-only receipt for exactly this turn and leaves the
+	// journal untouched, so the next preparation retries the canonical commit
+	// from a clean state.
 	reset();
 	const f = fixture("child-a");
 	// The journal ends at a different message than the live request, which is
@@ -613,12 +616,38 @@ test("a receipt whose branch journal disagrees degrades instead of killing the t
 	const before = f.loop.messages.slice();
 	installContextPreparation(f.session, f);
 	await f.prepare();
-	assert.deepEqual(f.loop.messages, before);
-	assert.equal(f.loop.messages.some((message) => message.herdSkill === true), false);
+	// The fresh probe still reaches the wire at the tail, even though the
+	// journal refused it.
+	assert.equal(f.loop.messages.length, before.length + 1);
+	assert.deepEqual(f.loop.messages.slice(0, before.length), before);
+	const probe = f.loop.messages.at(-1);
+	assert.equal(probe.herdSkill, true);
+	assert.match(probe.content[0].text, /^initial:child-a:1$/);
+	// Nothing was persisted: the journal stays exactly as it was, so a wire-only
+	// copy cannot poison the next turn's canonical commit.
+	assert.equal(f.entries.filter((entry) => entry.message.herdSkill === true).length, 0);
+	assert.equal(f.session.agent.state.messages.some((message) => message.herdSkill === true), false);
 	const records = snapshot();
 	assert.ok(records.some((entry) =>
 		String(entry.message).includes("Context skill commit failed") &&
-		entry.detail?.tolerated === true));
+		entry.detail?.tolerated === true &&
+		entry.detail?.ephemeral === true));
+});
+
+test("a committed receipt still wins over the ephemeral fallback when the journal accepts it", async () => {
+	// The fallback must not change the normal path: when the journal accepts
+	// the receipt, the committed copy — with its turn key — is what lands on
+	// the wire, and no ephemeral diagnostic is recorded.
+	reset();
+	const f = fixture();
+	installContextPreparation(f.session, f);
+	await f.prepare();
+	const probe = f.loop.messages.at(-1);
+	assert.equal(probe.herdSkill, true);
+	assert.equal(typeof probe.herdSkillTurn, "string");
+	assert.equal(f.entries.at(-1).message, probe);
+	const records = snapshot().filter((entry) => entry.domain === "context");
+	assert.equal(records.some((entry) => entry.detail?.ephemeral === true), false);
 });
 
 test("enriched steering user and excludeFromContext tails align without losing receipts", async () => {

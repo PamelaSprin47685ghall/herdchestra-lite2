@@ -5,8 +5,12 @@
 import { expect, test } from "bun:test";
 
 import {
+	onAgentEnd,
+	onAssistantMessage,
 	onBeforeAgentStart,
 	onContext,
+	onMessageEnd,
+	onSessionStop,
 	prepareRequest,
 } from "../src/station/gates.mjs";
 import { READ_ONLY_SUBAGENT, READ_WRITE_SUBAGENT } from "../src/core/policy.mjs";
@@ -137,4 +141,38 @@ test("a read-only session passes its history through untouched", () => {
 	// A read-only subagent owns no scope state, so the projection must never
 	// run for it; its history reaches the host exactly as it arrived.
 	expect(result.messages).toBe(messages);
+});
+
+test("boundary events advance the snapshot leaf without waiting for a request", () => {
+	// An upscope that parks after its last turn must still fork from that
+	// turn. The leaf advanced only inside prepareRequest before, so a fork
+	// under an idle scope silently inherited a one-turn-old snapshot. Every
+	// boundary event now pushes the leaf forward; `closedLeafId` itself skips
+	// pending tool frames, so a half-open turn is never exposed.
+	const leafCalls = [];
+	const station = {
+		state: {
+			features: { autopilot: "off" },
+			relay: { generation: 0, canStop: false, userPrompts: [], pendingRewind: null },
+			charges: {},
+		},
+		policy: () => READ_WRITE_SUBAGENT,
+		forkOwnerId: () => null,
+		contextMessages: () => [],
+		noteSnapshotLeaf() {
+			leafCalls.push("leaf");
+		},
+		onUsageMessage() {},
+		maybeNudge() {},
+		consumeRewoundTurn: () => false,
+		projectionFor: () => ({ mode: "SUBSCOPE", state: { unreceived: 0 } }),
+	};
+	const assistant = { role: "assistant", content: [] };
+
+	onAssistantMessage(station, assistant, CTX);
+	onMessageEnd(station, { message: assistant }, CTX);
+	onAgentEnd(station, CTX, {});
+	onSessionStop(station, CTX, {});
+
+	expect(leafCalls).toEqual(["leaf", "leaf", "leaf", "leaf"]);
 });

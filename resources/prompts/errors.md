@@ -38,10 +38,6 @@ This scope is Root (`/`), not a forked subscope, so that lifecycle call has noth
 
 Give the new scope a non-empty `fsm`.
 
-## invalid-profession
-
-Start `profession` with "You are " and name the role of the LLM in the new scope, for example "You are a precise reviewer who rejects a claim without evidence".
-
 ## invalid-budget
 
 `budget` maps tool names to non-negative integer turns. Free tools need no entry; neither does a `read` or `write` of a built-in protocol URI, which spends no turn at any level.
@@ -52,7 +48,7 @@ Start `profession` with "You are " and name the role of the LLM in the new scope
 
 ## invalid-targets
 
-`targets` must be an array of strings. An `editor` requires concrete file paths (e.g. `["src/foo.mjs", "tests/foo.test.mjs"]`) with no spaces, globs, or bare directories. A `manager`, `devops`, or `inspector` may also name a behavior, finding, or open-ended goal, e.g. `["the parts of the source that involve caching"]`.
+`targets` must be an array of strings. They are a declaration, not an audit boundary: a file path, a behavior, a finding, or an open-ended goal, e.g. `["src/foo.mjs"]` or `["the parts of the source that involve caching"]`.
 
 ## role-escalation
 
@@ -61,14 +57,6 @@ Role `{{callerRole}}` cannot open or abandon role `{{targetRole}}` (`{{path}}`).
 ## devops-already-running
 
 Only one `devops` scope may be `running` at a time (`{{activePath}}` is still running). Wait for it to turn `done`, or abandon it and wait for `done`, before forking another `devops`.
-
-## invalid-editor-targets
-
-An `editor` must declare concrete target file paths in `targets` (e.g. `["src/foo.mjs", "tests/foo.test.mjs"]`). Prose, spaces, globs, and bare directories are refused.
-
-## forbidden-role-budget
-
-Tool `{{tool}}` is not available to role `{{role}}`. Remove it from `budget`, or choose a role that may hold it.
 
 ## fork-ledger-unavailable
 

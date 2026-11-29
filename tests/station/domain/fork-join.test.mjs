@@ -14,6 +14,7 @@ import {
 	validateFork,
 	validateForkBatch,
 } from "../../../src/station/domain/fork-join.mjs";
+import { filterRoleBudget } from "../../../src/scope/roles.mjs";
 
 const WINDOW = 100_000;
 
@@ -287,25 +288,28 @@ describe("fork validation and register", () => {
 		expect(batch.index).toBe(1);
 	});
 
-	test("an editor must name concrete files, and no role may fund a tool it cannot hold", () => {
-		const noFiles = decideRegister({
-			items: [validateFork({ ...item, path: "editor.eve", targets: ["the caching parts"] })],
-			forks: [],
-			callerPath: "/",
-			hasSpawner: true,
-		});
-		expect(noFiles.ok).toBe(false);
-		expect(noFiles.code).toBe("INVALID_EDITOR_TARGETS");
+	test("the role budget filter strips instead of refusing", () => {
+		expect(filterRoleBudget("manager", {})).toEqual({});
+		expect(filterRoleBudget("manager", { read: 1 })).toEqual({});
+		expect(filterRoleBudget("manager", { bash: 1 })).toEqual({});
+		expect(filterRoleBudget("inspector", { read: 2, grep: 1 })).toEqual({ read: 2, grep: 1 });
+		expect(filterRoleBudget("inspector", { bash: 1 })).toEqual({});
+		expect(filterRoleBudget("inspector", { "ast-grep": 1, read: 2 })).toEqual({ read: 2 });
+		expect(filterRoleBudget("editor", { edit: 2, write: 1 })).toEqual({ edit: 2, write: 1 });
+		expect(filterRoleBudget("editor", { bash: 1 })).toEqual({});
+		expect(filterRoleBudget("devops", { bash: 3, eval: 1 })).toEqual({ bash: 3, eval: 1 });
+		expect(filterRoleBudget("devops", null)).toEqual({});
+	});
 
+	test("decideRegister keeps the surviving keys and strips the rest", () => {
 		const editorBash = decideRegister({
-			items: [validateFork({ ...item, path: "editor.eve", budget: { bash: 1 } })],
+			items: [validateFork({ ...item, path: "editor.eve", budget: { bash: 1, edit: 2 } })],
 			forks: [],
 			callerPath: "/",
 			hasSpawner: true,
 		});
-		expect(editorBash.ok).toBe(false);
-		expect(editorBash.code).toBe("FORBIDDEN_ROLE_BUDGET");
-		expect(editorBash.tool).toBe("bash");
+		expect(editorBash.ok).toBe(true);
+		expect(editorBash.items[0].budget).toEqual({ edit: 2 });
 
 		const managerPaid = decideRegister({
 			items: [validateFork({ ...item, path: "manager.tom", budget: { read: 1 } })],
@@ -313,9 +317,8 @@ describe("fork validation and register", () => {
 			callerPath: "/",
 			hasSpawner: true,
 		});
-		expect(managerPaid.ok).toBe(false);
-		expect(managerPaid.code).toBe("FORBIDDEN_ROLE_BUDGET");
-		expect(managerPaid.role).toBe("manager");
+		expect(managerPaid.ok).toBe(true);
+		expect(managerPaid.items[0].budget).toEqual({});
 	});
 
 	test("a manager may omit budget and targets entirely", () => {

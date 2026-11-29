@@ -36,14 +36,11 @@ export const BATCH_DOC = {
 	INVALID_PATH: "invalid-path",
 	INVALID_SCOPE_ID: "invalid-path",
 	INVALID_FSM: "invalid-fsm",
-	INVALID_PROFESSION: "invalid-profession",
 	INVALID_BUDGET: "invalid-budget",
 	INVALID_ARGUMENT: "invalid-argument",
 	INVALID_TARGETS: "invalid-targets",
 	ROLE_ESCALATION: "role-escalation",
 	DEVOPS_ALREADY_RUNNING: "devops-already-running",
-	INVALID_EDITOR_TARGETS: "invalid-editor-targets",
-	FORBIDDEN_ROLE_BUDGET: "forbidden-role-budget",
 };
 
 const UNKNOWN_ROLE = "unknown";
@@ -96,17 +93,6 @@ const REFUSALS = {
 	DEVOPS_ALREADY_RUNNING: {
 		vars: (d) => ({ activePath: d.activePath ?? "another scope" }),
 		details: (d) => ({ index: d.index, path: d.path, activePath: d.activePath }),
-	},
-	INVALID_EDITOR_TARGETS: {
-		vars: () => ({}),
-		details: (d) => ({ index: d.index, path: d.path }),
-	},
-	FORBIDDEN_ROLE_BUDGET: {
-		vars: (d) => ({
-			tool: d.tool ?? UNKNOWN_ROLE,
-			role: d.role ?? UNKNOWN_ROLE,
-		}),
-		details: (d) => ({ index: d.index, path: d.path, role: d.role, tool: d.tool }),
 	},
 	CHILD_SPAWNER_UNAVAILABLE: {
 		vars: () => ({}),
@@ -169,8 +155,6 @@ const DOC_KEY = {
 	UPSCOPE_NOT_READY: "upscope-not-ready",
 	ROLE_ESCALATION: "role-escalation",
 	DEVOPS_ALREADY_RUNNING: "devops-already-running",
-	INVALID_EDITOR_TARGETS: "invalid-editor-targets",
-	FORBIDDEN_ROLE_BUDGET: "forbidden-role-budget",
 	CHILD_SPAWNER_UNAVAILABLE: "child-spawner-unavailable",
 	FORK_CONTEXT_EXCEEDED: "fork-context-exceeded",
 	MODEL_UNKNOWN: "model-unknown",

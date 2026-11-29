@@ -6,14 +6,12 @@ import {
 	INSPECTOR_HOST_TOOLS,
 	ROLES,
 	canActOn,
-	isConcreteFilePath,
-	roleBudgetAllowed,
+	filterRoleBudget,
 	roleOfPath,
 	roleOfSegment,
 	roleRank,
 	roleTools,
 	runningDevops,
-	validEditorTargets,
 	validRoleSegment,
 } from "../src/scope/roles.mjs";
 
@@ -104,46 +102,29 @@ describe("role tool surface", () => {
 	});
 });
 
-describe("role budget", () => {
-	test("a manager may only pass an empty budget", () => {
-		expect(roleBudgetAllowed("manager", {})).toBe(true);
-		expect(roleBudgetAllowed("manager", { read: 1 })).toBe(false);
-		expect(roleBudgetAllowed("manager", { bash: 1 })).toBe(false);
+describe("role budget filter", () => {
+	test("manager budgets strip every key", () => {
+		expect(filterRoleBudget("manager", {})).toEqual({});
+		expect(filterRoleBudget("manager", { read: 1 })).toEqual({});
+		expect(filterRoleBudget("manager", { bash: 1 })).toEqual({});
 	});
 
-	test("an inspector may only fund its read-only surface", () => {
-		expect(roleBudgetAllowed("inspector", {})).toBe(true);
-		expect(roleBudgetAllowed("inspector", { read: 2, grep: 1 })).toBe(true);
-		expect(roleBudgetAllowed("inspector", { bash: 1 })).toBe(false);
+	test("inspector budgets keep only the read-only surface", () => {
+		expect(filterRoleBudget("inspector", {})).toEqual({});
+		expect(filterRoleBudget("inspector", { read: 2, grep: 1 })).toEqual({ read: 2, grep: 1 });
+		expect(filterRoleBudget("inspector", { bash: 1, read: 2 })).toEqual({ read: 2 });
+		expect(filterRoleBudget("inspector", { "ast-grep": 1 })).toEqual({});
 	});
 
-	test("an editor may not fund a command runner", () => {
-		expect(roleBudgetAllowed("editor", { edit: 2, write: 1 })).toBe(true);
-		expect(roleBudgetAllowed("editor", { bash: 1 })).toBe(false);
-		expect(roleBudgetAllowed("editor", { eval: 1 })).toBe(false);
-		expect(roleBudgetAllowed("editor", { task: 1 })).toBe(false);
+	test("editor budgets strip every command runner", () => {
+		expect(filterRoleBudget("editor", { edit: 2, write: 1 })).toEqual({ edit: 2, write: 1 });
+		expect(filterRoleBudget("editor", { bash: 1, edit: 1 })).toEqual({ edit: 1 });
+		expect(filterRoleBudget("editor", { eval: 1 })).toEqual({});
+		expect(filterRoleBudget("editor", { task: 1 })).toEqual({});
 	});
 
-	test("devops may fund any host tool", () => {
-		expect(roleBudgetAllowed("devops", { bash: 3, eval: 1 })).toBe(true);
-	});
-});
-
-describe("editor targets", () => {
-	test("concrete files pass", () => {
-		expect(validEditorTargets(["src/scope/path.mjs"])).toBe(true);
-		expect(validEditorTargets(["src/a.mjs", "tests/b.test.mjs"])).toBe(true);
-		expect(isConcreteFilePath("Makefile")).toBe(true);
-		expect(isConcreteFilePath(".gitignore")).toBe(true);
-	});
-
-	test("prose, globs, and directories fail", () => {
-		expect(validEditorTargets([])).toBe(false);
-		expect(validEditorTargets(["src/"])).toBe(false);
-		expect(validEditorTargets(["src/*.mjs"])).toBe(false);
-		expect(validEditorTargets(["fix the bug"])).toBe(false);
-		expect(validEditorTargets(["src"])).toBe(false);
-		expect(isConcreteFilePath("src/**/x.mjs")).toBe(false);
+	test("devops budgets pass through unchanged", () => {
+		expect(filterRoleBudget("devops", { bash: 3, eval: 1 })).toEqual({ bash: 3, eval: 1 });
 	});
 });
 
@@ -301,13 +282,16 @@ describe("role gates at the fork handler", () => {
 		expect(spawned).toEqual([]);
 	});
 
-	test("an editor must name concrete files, not prose", () => {
+	test("an editor fork accepts prose targets", () => {
+		const ledger = createBracketLedger();
+		const spawned = [];
 		const out = forkCall(
-			forkStation(createBracketLedger()),
+			forkStation(ledger, { spawned }),
 			forkItem({ targets: ["fix the bug you find"] }),
 		);
-		expect(out.isError).toBe(true);
-		expect(out.details.code).toBe("INVALID_EDITOR_TARGETS");
+		expect(out.isError).toBeUndefined();
+		expect(spawned).toHaveLength(1);
+		expect(spawned[0].targets).toEqual(["fix the bug you find"]);
 	});
 
 	test("a manager with no budget and no targets starts", () => {
@@ -324,14 +308,16 @@ describe("role gates at the fork handler", () => {
 		expect(ledger.order).toEqual(["call"]);
 	});
 
-	test("a manager may not fund a host tool", () => {
+	test("a manager budget strips to empty and the fork starts", () => {
+		const ledger = createBracketLedger();
+		const spawned = [];
 		const out = forkCall(
-			forkStation(createBracketLedger()),
+			forkStation(ledger, { spawned }),
 			forkItem({ path: "manager.tom", budget: { read: 1 } }),
 		);
-		expect(out.isError).toBe(true);
-		expect(out.details.code).toBe("FORBIDDEN_ROLE_BUDGET");
-		expect(out.details.role).toBe("manager");
+		expect(out.isError).toBeUndefined();
+		expect(spawned).toHaveLength(1);
+		expect(spawned[0].budget).toEqual({});
 	});
 
 	test("the projection narrows host tools to the role", () => {

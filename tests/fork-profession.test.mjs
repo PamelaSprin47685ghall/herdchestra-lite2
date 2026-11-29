@@ -20,7 +20,7 @@ describe("scope_fork profession", () => {
     // The JSON schema that used to carry the pattern is gone: `scope_fork` is
     // an api method now, so the rule the model must satisfy lives in the copy it
     // reads. If that sentence disappears the model has no way to know, and the
-    // first refusal it meets is INVALID_PROFESSION.
+    // the runtime accepts it optimistically either way.
     const copy = loadDoc("tools/fork-join")["fork.profession"];
     assert.ok(copy);
     assert.match(copy, /You are /);
@@ -32,12 +32,13 @@ describe("scope_fork profession", () => {
     assert.equal(out.profession, base.profession);
   });
 
-  test("validateFork refuses a mistyped identity", () => {
+  test("validateFork accepts any identity text optimistically", () => {
     for (const profession of ["a reviewer", "you are a reviewer"]) {
       const out = validateFork({ ...base, profession });
-      assert.equal(out.ok, false);
-      assert.equal(out.code, "INVALID_PROFESSION");
+      assert.equal(out.ok, true);
+      assert.equal(out.profession, profession);
     }
+    assert.equal(validateFork({ ...base, profession: "" }).profession, "");
   });
 
   test("the spawned receipt opens with the marker and then the identity", () => {
@@ -58,12 +59,11 @@ describe("scope_fork profession", () => {
     assert.equal(lines[1], base.profession);
   });
 
-  test("validateForkBatch rejects the whole batch on a mistyped identity", () => {
+  test("validateForkBatch normalizes a mistyped identity instead of rejecting the batch", () => {
     const out = validateForkBatch({
       forks: [base, { ...base, path: "inspector.beta", profession: "just do it" }],
     });
-    assert.equal(out.ok, false);
-    assert.equal(out.code, "INVALID_PROFESSION");
-    assert.equal(out.index, 1);
+    assert.equal(out.ok, true);
+    assert.equal(out.items[1].profession, "just do it");
   });
 });

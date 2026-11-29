@@ -8,6 +8,7 @@ import {
 	INPUT_ROLES,
 	committedToolCallIds,
 	journalOmits,
+	receiptStart,
 	samePersistedMessage,
 	toolCallIds,
 } from "./message-identity.mjs";
@@ -213,7 +214,24 @@ function commitPrepared(registration, binding, signal, context, request, receipt
 	const messages = tail?.herdSkill === true && tail === receipt
 		? split.prefix
 		: [...split.prefix, receipt];
-	const committed = commitSkillReceipt(station.manager, messages, session);
+	let committed;
+	try {
+		committed = commitSkillReceipt(station.manager, messages, session);
+	} catch (error) {
+		if (error?.code !== "CONTEXT_SKILL_COMMIT_FAILED") throw error;
+		// The journal could not retain this receipt — a fork child's branch
+		// journal starts at the fork and diverges from the inherited prefix, or
+		// live history was externally rewritten. Never drop the probe: dropping
+		// it leaves an inherited upscope receipt, printed with another scope's
+		// role and tools, as the only probe this scope ever sees. The wire
+		// carries the fresh receipt ephemerally for exactly this turn; neither
+		// the journal nor live history is touched, so the next preparation
+		// retries the canonical commit from a clean state.
+		record("context", error, { phase: error.phase ?? "commit", tolerated: true, ephemeral: true });
+		const start = receiptStart(messages);
+		context.messages = [...messages.slice(0, start), receipt, ...split.pending];
+		return;
+	}
 	// Pending inputs still belong to the host. It emits and persists them after
 	// request preparation; placing the receipt first preserves that order.
 	context.messages = [...committed, ...split.pending];

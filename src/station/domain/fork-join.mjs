@@ -16,13 +16,11 @@ import { normalizeBudget, validBudget } from "../../scope/turns.mjs";
 import { normalizeTargets, validTargets } from "../../scope/targets.mjs";
 import {
 	ROLE_DEVOPS,
-	ROLE_EDITOR,
 	canActOn,
-	roleBudgetAllowed,
+	filterRoleBudget,
 	roleOfPath,
 	roleOfSegment,
 	runningDevops,
-	validEditorTargets,
 } from "../../scope/roles.mjs";
 import { resolveModelSelector } from "../../scope/model-selector.mjs";
 import { modelKey } from "../models.mjs";
@@ -125,10 +123,10 @@ export function validateFork(args) {
   	// Syntax only: an empty path is refused here. Whether the path resolves, and
   	// against which upscope, is `decideRegister`'s question, because only it
   	// knows `callerPath`.
+	// The profession rule is strict in the model-facing copy only: the runtime
+	// accepts whatever identity text the caller wrote, trimmed, because an empty
+	// or informally phrased identity still renders cleanly downstream.
 	const profession = trimText(item.profession);
-	if (profession === "" || !profession.startsWith("You are ")) {
-		return { ok: false, code: "INVALID_PROFESSION" };
-	}
 	return {
 		ok: true,
 		path: rawPath,
@@ -208,7 +206,7 @@ export function decideRegister({
 	const batchPaths = new Set();
 	const next = [];
 	for (let index = 0; index < items.length; index += 1) {
-		const item = items[index];
+		let item = items[index];
 		const rawPath = item?.path;
 		const resolved = resolveForkPath(caller, rawPath);
 		if (!resolved.ok) {
@@ -237,8 +235,10 @@ export function decideRegister({
 		batchPaths.add(pathLower);
 
 		// The name is the privilege. The caller may only open an equal or narrower
-		// role, one `devops` runs globally at a time, an `editor` must name
-		// concrete files, and a role's budget may only fund tools it can hold.
+		// role, and one `devops` runs globally at a time. The editor-targets and
+		// budget rules are strict in the model-facing copy only: targets pass
+		// through as declared, and budget keys the role cannot hold are stripped
+		// instead of rejecting the batch.
 		const role = roleOfSegment(resolved.name);
 		if (!role) {
 			return { ok: false, code: "INVALID_PATH", index, path: resolved.path };
@@ -266,22 +266,7 @@ export function decideRegister({
 				};
 			}
 		}
-		if (role === ROLE_EDITOR && !validEditorTargets(item.targets)) {
-			return { ok: false, code: "INVALID_EDITOR_TARGETS", index, path: resolved.path };
-		}
-		if (!roleBudgetAllowed(role, item.budget)) {
-			const tool = Object.keys(item.budget ?? {}).find(
-				(name) => !roleBudgetAllowed(role, { [name]: 1 }),
-			);
-			return {
-				ok: false,
-				code: "FORBIDDEN_ROLE_BUDGET",
-				index,
-				path: resolved.path,
-				role,
-				tool,
-			};
-		}
+		item = { ...item, budget: filterRoleBudget(role, item.budget) };
 
 		let upscopeId = null;
 		let upscopePath = "/";

@@ -130,56 +130,21 @@ export function roleTools(role, hostToolNames) {
 	return [];
 }
 
-const GLOB_CHARS = /[*?[\]{}]/;
-const EXTENSION = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const UPPERCASE_NAME = /^[A-Z][A-Za-z0-9_.-]*$/;
-
 /**
- * True when one target names a concrete file, not prose, a glob, or a bare
- * directory. An `editor` may only be pointed at files it can open.
+ * The budget keys a role may actually hold. The role rule is strict in the
+ * model-facing copy only: funding a tool the role cannot hold buys nothing,
+ * so the key is stripped here instead of rejecting the caller's whole batch.
  */
-export function isConcreteFilePath(value) {
-	if (typeof value !== "string") return false;
-	const path = value.trim();
-	if (path === "" || /\s/.test(path)) return false;
-	if (GLOB_CHARS.test(path)) return false;
-	if (path.endsWith("/")) return false;
-	const last = path.split("/").pop();
-	if (last === "" || last === "." || last === "..") return false;
-	if (last.startsWith(".")) return true;
-	if (last.includes(".")) {
-		const extension = last.slice(last.indexOf(".") + 1);
-		return EXTENSION.test(extension);
+export function filterRoleBudget(role, budget) {
+	if (!budget || typeof budget !== "object") return {};
+	if (role === ROLE_MANAGER) return {};
+	const out = {};
+	for (const [tool, turns] of Object.entries(budget)) {
+		if (role === ROLE_INSPECTOR && !INSPECTOR_HOST_TOOLS.has(tool)) continue;
+		if (role === ROLE_EDITOR && EXEC_TOOLS.has(tool)) continue;
+		out[tool] = turns;
 	}
-	// A bare uppercase name is a standard extensionless file (Makefile, LICENSE).
-	return UPPERCASE_NAME.test(last);
-}
-
-/** True when every target is a concrete file path and at least one exists. */
-export function validEditorTargets(value) {
-	return (
-		Array.isArray(value) &&
-		value.length > 0 &&
-		value.every((target) => isConcreteFilePath(target))
-	);
-}
-
-/**
- * True when `budget` may fund this role. `manager` holds no host tool, so its
- * budget must be empty; `inspector` may only fund its read-only surface;
- * `editor` may not fund a command runner.
- */
-export function roleBudgetAllowed(role, budget) {
-	if (!budget || typeof budget !== "object") return false;
-	const tools = Object.keys(budget);
-	if (role === ROLE_MANAGER) return tools.length === 0;
-	if (role === ROLE_INSPECTOR) {
-		return tools.every((tool) => INSPECTOR_HOST_TOOLS.has(tool));
-	}
-	if (role === ROLE_EDITOR) {
-		return tools.every((tool) => !EXEC_TOOLS.has(tool));
-	}
-	return true;
+	return out;
 }
 
 /** The one running `devops` in a fork list, or null. */

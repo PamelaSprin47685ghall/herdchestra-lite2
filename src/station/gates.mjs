@@ -46,6 +46,11 @@ function noteFailure(station, error) {
 function onAssistantMessage(station, message, ctx) {
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return undefined;
 	try {
+		// An idle scope must still offer its latest closed turn to a fork, so
+		// the leaf advances at boundary events instead of waiting for the next
+		// prepareRequest. `closedLeafId` skips pending tool frames; a half-open
+		// turn is never exposed.
+		station.noteSnapshotLeaf?.(ctx);
 		station.onUsageMessage(message, ctx);
 		// A js call carries its own accounting in `finishJsCall`; the message
 		// event only updates usage and asks whether this turn ended without
@@ -61,6 +66,7 @@ function onMessageEnd(station, event, ctx) {
 	if (event?.message?.role !== "assistant") return undefined;
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return undefined;
 	try {
+		station.noteSnapshotLeaf?.(ctx);
 		station.onUsageMessage(event.message, ctx);
 		station.maybeNudge(event.message, ctx);
 	} catch (error) {
@@ -191,6 +197,14 @@ export function cancelTree(station, rootOwnerId = "root", reason = CANCELLED_BY_
  * USER_ABORT never enters here: Esc enters only through `onUserAbort`.
  */
 function onAgentEnd(station, ctx, event = null) {
+	// The loop is idle at agent_end: every committed frame is closed, so this
+	// is the last chance to advance the snapshot leaf before the scope parks.
+	// Child stations return early below, but their leaf matters the most.
+	try {
+		station.noteSnapshotLeaf?.(ctx);
+	} catch (error) {
+		noteFailure(station, error);
+	}
 	// Ignore pauses where the host itself is continuing the turn (retry,
 	// compaction continuation, session_stop). When the host paused only because
 	// async work is pending (`awaitingAsyncWork: true` — including our rewind
@@ -230,6 +244,13 @@ function onAgentEnd(station, ctx, event = null) {
 }
 
 function onSessionStop(station, ctx, evidence = null) {
+	// A stopped scope may never prepare another request; advance the snapshot
+	// leaf here or a fork under it inherits a stale, one-turn-old context.
+	try {
+		station.noteSnapshotLeaf?.(ctx);
+	} catch (error) {
+		noteFailure(station, error);
+	}
 	// Host stop evidence never proves USER_ABORT. An errored turn and an
 	// aborted turn leave children alive and bypass stop nudges.
 	if (evidence?.signal?.aborted || evidence?.reason === "error" || evidence?.reason === "aborted") {

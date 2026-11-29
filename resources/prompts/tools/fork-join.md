@@ -4,19 +4,37 @@
 
 ## fork.path
 
-Required: the path of the new subscope. Every segment is `<role>.<name>`, where `<role>` is `manager`, `devops`, `editor`, or `inspector` (up to 48 ASCII characters; `<name>` starts with a letter and groups alphanumerics with single `-` or `_`). A bare name (`"editor.eve"`) is relative to your own path (`state.scope`); a relative (`"../inspector.peter/editor.eve"`) or absolute (`"/manager.tom/devops.alice"`) path places the new subscope under any existing upscope (`running` or `done`, including `/`). The role narrows privilege (`manager > devops > editor > inspector`): you may open only your own role or a narrower one. The upscope (path parent) must already exist and have a ready snapshot; its last-turn context snapshot becomes the new subscope's inherited context, while `scope_return` still delivers to you, the caller. Duplicate paths fail closed, whether `running` or `done` and whatever the case; a duplicate path fails closed before any fork starts, and so do a segment without a role, a wider role than yours, an unknown or unready upscope, and a second `running` `devops`.
+Required: the path of the new subscope. Every segment is `<role>.<name>`, where `<role>` is `manager`, `reviewer`, `editor`, or `inspector` (up to 48 ASCII characters; `<name>` starts with a letter and groups alphanumerics with single `-` or `_`). A bare name (`"editor.eve"`) is relative to your own path (`state.scope`); a relative (`"../inspector.peter/editor.eve"`) or absolute (`"/inspector.peter/reviewer.alice"`) path places the new subscope under any existing upscope (`running` or `done`, including `/`). The role narrows privilege (`manager > reviewer > editor > inspector`): you may open only your own role or a narrower one. The upscope (path parent) must already exist and have a ready snapshot; its last-turn context snapshot becomes the new subscope's inherited context, while `scope_return` still delivers to you, the caller. Duplicate paths fail closed, whether `running` or `done` and whatever the case; a duplicate path fails closed before any fork starts, and so do a segment without a role, a wider role than yours, an unknown or unready upscope, and a second `running` `reviewer`.
 
 ## fork.n
 
 Required: your estimate of the ideal turns of work in hand.
 
-## fork.fsm
+## fork.occam
 
-Required and non-empty: describe the work as a set of state machines, one per branch — each machine's states, the transition that advances it, and which branches run at once. Say how to build the result fastest, not only what the finished thing is. A read-only or spy subscope still names what it extracts in `targets` and answers in `dafny`.
+Required and non-empty: write the execution plan as minimal occam-style pseudocode (2-space indent) using only five structural combinators:
+- `SEQ` — ordered causal chain
+- `PAR` — concurrent branches (parallel `scope_fork` or `Promise.all`)
+- `ALT` — ready-first dispatch on `scope_join` (`<scope> ? <result>`)
+- `IF` — guarded choices (`cond -> action`, with `else ->` fallback)
+- `WHILE <cond>` — convergence loop with an explicit exit condition
+
+Write concrete actions, file paths, or `return <deliverables>` on leaf lines. Do not write occam type/channel declarations (`CHAN OF`, `:`), `SKIP`, or `STOP`. Keep a small leaf plan to 3–6 lines.
+
+Example:
+```
+SEQ
+  PAR
+    read target files and callers
+    locate existing tests
+  WHILE unresolved edge cases remain
+    inspect missing callers
+  return file:line map, invariants, and edit boundaries
+```
 
 ## fork.profession
 
-Required: the identity of the LLM in the new subscope. Start with "You are " and name a role or a person to emulate — not a restatement of the `fsm`. Injected under the birth receipt, fixed for the subscope's life.
+Required: the identity of the LLM in the new subscope. Start with "You are " and name a role or a person to emulate — not a restatement of the `occam` plan. Injected under the birth receipt, fixed for the subscope's life.
 
 ## fork.budget
 
@@ -28,11 +46,11 @@ Do not pass `time`: the system derives the wall clock from the session's mean re
 
 ## fork.targets
 
-Role-dependent. An `editor` must pass a non-empty array of concrete file paths (e.g. `["src/scope/path.mjs", "tests/path.test.mjs"]`); prose, spaces, globs, and bare directories are refused. A `manager`, `devops`, or `inspector` may pass concrete files, behaviors, findings, or open-ended exploration goals, or omit the field. The list is a declaration, not an audit boundary: no tool call is checked against it.
+Role-dependent. An `editor` must pass a non-empty array of concrete file paths (e.g. `["src/scope/path.mjs", "tests/path.test.mjs"]`); prose, spaces, globs, and bare directories are refused. A `manager`, `reviewer`, or `inspector` may pass concrete files, behaviors, findings, or open-ended exploration goals, or omit the field. The list is a declaration, not an audit boundary: no tool call is checked against it.
 
 ## fork.forks
 
-Include the whole plan you are ready to run now; order carries no dependency, and any invalid, colliding, role-escalating, or second-`devops` item rejects the entire batch before anything starts. Forking stops two levels below you; a third is too far. Resolves to `{ depth?, started: number[], failed: [{ index, error? }], unreceived }`. `started` lists the successful items by their position in `forks`; `depth` is the child's depth, present only when something started. The result never repeats what you supplied, so resolve each path with the `fork.path` rule above. A successful control result carries its facts only in `details.result`; its content text is a constant.
+Include the whole plan you are ready to run now; order carries no dependency, and any invalid, colliding, role-escalating, or second-`reviewer` item rejects the entire batch before anything starts. Forking stops two levels below you; a third is too far. Resolves to `{ depth?, started: number[], failed: [{ index, error? }], unreceived }`. `started` lists the successful items by their position in `forks`; `depth` is the child's depth, present only when something started. The result never repeats what you supplied, so resolve each path with the `fork.path` rule above. A successful control result carries its facts only in `details.result`; its content text is a constant.
 
 ## fork.model
 

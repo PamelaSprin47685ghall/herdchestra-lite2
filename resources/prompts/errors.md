@@ -1,6 +1,6 @@
 ## invalid-path
 
-Every scope path segment must be `<role>.<name>` with `<role>` one of `manager`, `devops`, `editor`, or `inspector` (e.g. `"editor.eve"`, `"../inspector.peter/editor.eve"`, or `"/manager.tom/devops.alice"`). No empty segments, trailing slash, wildcards, `..` past `/`, bare names without a role, or `root` segment.
+Every scope path segment must be `<role>.<name>` with `<role>` one of `manager`, `reviewer`, `editor`, or `inspector` (e.g. `"editor.eve"`, `"../inspector.peter/editor.eve"`, or `"/inspector.peter/reviewer.alice"`). No empty segments, trailing slash, wildcards, `..` past `/`, bare names without a role, or `root` segment.
 
 ## duplicate-scope-path
 
@@ -34,9 +34,9 @@ No scope exists at `{{target}}`. Use an exact `running` scope path from the dire
 
 This scope is Root (`/`), not a forked subscope, so that lifecycle call has nothing to act on.
 
-## invalid-fsm
+## invalid-occam
 
-Give the new scope a non-empty `fsm`.
+Give the new scope a non-empty `occam` plan.
 
 ## invalid-budget
 
@@ -52,19 +52,19 @@ Give the new scope a non-empty `fsm`.
 
 ## role-escalation
 
-Role `{{callerRole}}` cannot open or abandon role `{{targetRole}}` (`{{path}}`). Privilege narrows monotonically: `manager > devops > editor > inspector`; use your own role or a narrower one.
+Role `{{callerRole}}` cannot open or abandon role `{{targetRole}}` (`{{path}}`). Privilege narrows monotonically: `manager > reviewer > editor > inspector`; use your own role or a narrower one.
 
-## devops-already-running
+## reviewer-already-running
 
-Only one `devops` scope may be `running` at a time (`{{activePath}}` is still running). Wait for it to turn `done`, or abandon it and wait for `done`, before forking another `devops`.
+Only one `reviewer` scope may be `running` at a time (`{{activePath}}` is still running). Wait for it to turn `done`, or abandon it and wait for `done`, before forking another `reviewer`.
 
 ## fork-ledger-unavailable
 
 No bracket ledger is attached; fork/join is unavailable in this session. Continue in the current scope, or report the configuration.
 
-## missing-fsm
+## missing-occam
 
-A new scope needs a non-empty `fsm`.
+A new scope needs a non-empty `occam` plan.
 
 ## missing-dafny
 

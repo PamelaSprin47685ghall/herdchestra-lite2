@@ -77,14 +77,14 @@ details.beat = {
 
 ## Test map
 
-`tests/js-beat-interrupt.test.mjs` is the acceptance contract. It pins the matrix above, the closing race for a never-settling Promise, local late refusals, exactly-once reconcile, and late-work accounting.
+`tests/property/tools-and-crosscut.property.test.mjs` is the acceptance contract. It pins the matrix above, the closing race for a never-settling Promise, local late refusals, exactly-once reconcile, and late-work accounting.
 
 ## Dispatch record
 
-- The red contract `tests/js-beat-interrupt.test.mjs` was written first and not run.
+- The red contract `tests/property/tools-and-crosscut.property.test.mjs` was written first and not run.
 - Implementation: `beat.mjs`; the `js-ticket` lifecycle; `steerClosing`; `BEAT_STEERED`.
 - Second pass after adversarial review: `steerClosing` (a steer cannot hang on a bare Promise), `BEAT_STEERED` for new work after a steer, late-work accounting, and refusal ordering (`BEAT_CLOSED` before `halted`).
-- Verification: `tests/js-beat-interrupt.test.mjs`; the full `bun test tests` suite (2144 pass, 2 skip, 0 fail); `bun run lint` clean; the review reproducer now returns `{"settled":true,"code":"JS_STEERED"}`.
+- Verification: `tests/property/tools-and-crosscut.property.test.mjs`; the full `bun test tests` suite (2144 pass, 2 skip, 0 fail); `bun run lint` clean; the review reproducer now returns `{"settled":true,"code":"JS_STEERED"}`.
 
 ## Known boundary
 

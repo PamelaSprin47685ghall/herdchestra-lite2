@@ -34,7 +34,7 @@ description: Architecture, Ticket Station boundaries, TUI fence constraints, and
 
 托盘能力不可用、运行时依赖缺失、`create`/`destroy` 失败或默认浏览器打开失败时，只写诊断并继续服务，绝不抛到 `omp` 主进程。
 
-跨平台实现收在 `host/system-tray.mjs` 的 adapter 内；`host/manager-tray.mjs` 只负责生命周期、打开 URL 与诊断，二者异步契约由 `tests/host-omp-ui/tray-contract.test.mjs` 锁定（`create`/`destroy` 必须可 `await`，启动中收到 `stop` 不得留下迟到图标）。
+跨平台实现收在 `host/system-tray.mjs` 的 adapter 内；`host/manager-tray.mjs` 只负责生命周期、打开 URL 与诊断，二者异步契约由 `tests/property/host-omp-ui.property.test.mjs` 锁定（`create`/`destroy` 必须可 `await`，启动中收到 `stop` 不得留下迟到图标）。
 
 | 平台 | 实现 | 运行时依赖 |
 |---|---|---|
@@ -145,27 +145,27 @@ host-omp-ui/
 | 测试文件 | 覆盖契约 |
 |---|---|
 | `tests/architecture/host-omp-ui-boundary.test.mjs` | 双插件独立 manifest、`host-omp` ↔ `host-omp-ui` 与 core 双向导入禁止、Station 禁止 `async`/`await`、**`host-omp-ui/src/station/**` 禁止 import `../host/**`**、domain 纯净、`activation/tickets.mjs` 的 `detach` catch-all |
-| `tests/host-omp-ui/frame-vocabulary.test.mjs` | `SERVER_FRAMES` 的 14 个广播名与 4 个直发名（`command.pending`/`command.result`/`history.page`/`client.error`）每个在 `host-omp-ui/web/src/protocol/{store.ts,reducers/frames.ts}` 都有 `case`，且集合无重复同名 |
-| `tests/host-omp-ui/manager-contract.test.mjs`（ManagerStation） | `station.mjs` 零 `async`/`await`；令牌 `beginOperation`/`endOperation` 让晚到的旧请求静默落败；`server.mjs` 只做传输与帧编解码 |
-| `tests/host-omp-ui/transcript-model.test.mjs` | `SessionEntry` 驼峰 role（`toolResult`/`bashExecution`/`compactionSummary`/`branchSummary`）归约、流式 delta 拼接、toolCall/toolResult 配对、`agent_end` 去重、显示分组 |
-| `tests/host-omp-ui/tool-artistry.test.mjs` | `read`/`write`/`edit` diff/`bash`/`eval`/`search`/`web`/`todo`/`task`/`ask`/`generic` 艺术映射、artifact 去重、ANSI strip、行级 diff |
-| `tests/host-omp-ui/html-form-parser.test.mjs` | HTML `<form>` 解析、fieldset/legend/radio/checkbox 自动 `Other` 规则、约束强校验、防 XSS、`FormAnswer` 映射 |
-| `tests/host-omp-ui/interaction-and-station.test.mjs` | `UiBridgeStation` 同步不变式与三段式尾位置开单、`interaction-race` 先答者胜与幂等拒绝、双向草稿 `rev` 防回环、`TspOp[]` 文档归约、协议帧校验 |
-| `tests/host-omp-ui/tui-fence.test.mjs` | 只带 `get` trap 的 Proxy `defineProperty` 穿透、`Composer.prototype.renderFrame`/`setEditor` 捕获、`BridgeEditor` 草稿同步、`dialog` 双路竞速与输家 abort、surface watcher 节流、事件路由 |
-| `tests/host-omp-ui/manager-contract.test.mjs` | 固定端口不回退、loopback/鉴权/静态托管与路径穿越、多实例注册与路由、最后实例释放端口 |
-| `tests/host-omp-ui/manager-snapshot-contract.test.mjs` | 会话选择屏障：权威 snapshot 先于缓冲增量、旧 generation 不覆盖、实例断线关联失败 |
-| `tests/host-omp-ui/manager-session-contract.test.mjs` | 全机会话规范化、原 cwd 恢复、tmux argv 保活与特殊路径、活实例复用与单飞 |
-| `tests/host-omp-ui/manager-new-session-contract.test.mjs` | Web 新建真实 omp：可信 cwd、不带 `--resume`、注册完成才成功、并发单飞 |
-| `tests/host-omp-ui/machine-catalog-contract.test.mjs` | 只读 JSONL 扫描：header 非首行、续写链尾、mtime、缺 cwd、损坏诊断与自定义根目录 |
-| `tests/host-omp-ui/manager-catalog-integration.test.mjs` | 汇总所有实例的 session-dir，列表与恢复使用同一目录集合，断线后保留 |
-| `tests/host-omp-ui/manager-web-contract.test.mjs` / `manager-web-catalog-contract.test.mjs` | 命令 pending/result 关联、权威模型更新、会话切换隔离；全机目录不被实例快照覆盖 |
-| `tests/host-omp-ui/command-contract.test.mjs` | 所有状态变更命令的成功/失败回执与宿主回读 `meta.update` |
-| `tests/host-omp-ui/launch-context-contract.test.mjs` / `launch-context-cleanup-contract.test.mjs` | 一次性 0600 凭据、argv 不含 token、不安全权限/符号链接拒绝、TTL 清理 |
-| `tests/host-omp-ui/tmux-launch-contract.test.mjs` | tmux 后续命令失败但会话存活时保留凭据、真正失败才清理并回错 |
-| `tests/host-omp-ui/tray-contract.test.mjs` | 单图标、点击打开固定 URL、异步 create/destroy、迁移无重复与诊断不泄 token |
-| `tests/host-omp-ui/safe-links-contract.test.mjs` | 外链仅 http(s)、拒绝控制字符/危险协议、`noopener noreferrer` |
-| `tests/host-omp-ui/activation-wiring.test.mjs` | factory 强制 eager 且不启动端口、`/web` 命令、`session_start` 启动/装饰/装 editor、子代理跳过；TUI/RPC/print 主会话注册与 shutdown 注销、官方事件订阅、`plan_review_requested` 解决、`session_shutdown` 清理 |
-| `tests/host-omp-ui/web-store.test.mjs` | `snapshot` 水合、`transcript.delta` 流式拼接、`draft.sync` rev 仲裁、`interaction.open/close`、`surface.frame` 归约与不同实例的会话隔离 |
+| `tests/property/host-omp-ui.property.test.mjs` | `SERVER_FRAMES` 的 14 个广播名与 4 个直发名（`command.pending`/`command.result`/`history.page`/`client.error`）每个在 `host-omp-ui/web/src/protocol/{store.ts,reducers/frames.ts}` 都有 `case`，且集合无重复同名 |
+| `tests/property/host-omp-ui.property.test.mjs`（ManagerStation） | `station.mjs` 零 `async`/`await`；令牌 `beginOperation`/`endOperation` 让晚到的旧请求静默落败；`server.mjs` 只做传输与帧编解码 |
+| `tests/property/host-omp-ui.property.test.mjs` | `SessionEntry` 驼峰 role（`toolResult`/`bashExecution`/`compactionSummary`/`branchSummary`）归约、流式 delta 拼接、toolCall/toolResult 配对、`agent_end` 去重、显示分组 |
+| `tests/property/host-omp-ui.property.test.mjs` | `read`/`write`/`edit` diff/`bash`/`eval`/`search`/`web`/`todo`/`task`/`ask`/`generic` 艺术映射、artifact 去重、ANSI strip、行级 diff |
+| `tests/property/host-omp-ui.property.test.mjs` | HTML `<form>` 解析、fieldset/legend/radio/checkbox 自动 `Other` 规则、约束强校验、防 XSS、`FormAnswer` 映射 |
+| `tests/property/host-omp-ui.property.test.mjs` | `UiBridgeStation` 同步不变式与三段式尾位置开单、`interaction-race` 先答者胜与幂等拒绝、双向草稿 `rev` 防回环、`TspOp[]` 文档归约、协议帧校验 |
+| `tests/property/host-omp-ui.property.test.mjs` | 只带 `get` trap 的 Proxy `defineProperty` 穿透、`Composer.prototype.renderFrame`/`setEditor` 捕获、`BridgeEditor` 草稿同步、`dialog` 双路竞速与输家 abort、surface watcher 节流、事件路由 |
+| `tests/property/host-omp-ui.property.test.mjs` | 固定端口不回退、loopback/鉴权/静态托管与路径穿越、多实例注册与路由、最后实例释放端口 |
+| `tests/property/host-omp-ui.property.test.mjs` | 会话选择屏障：权威 snapshot 先于缓冲增量、旧 generation 不覆盖、实例断线关联失败 |
+| `tests/property/host-omp-ui.property.test.mjs` | 全机会话规范化、原 cwd 恢复、tmux argv 保活与特殊路径、活实例复用与单飞 |
+| `tests/property/host-omp-ui.property.test.mjs` | Web 新建真实 omp：可信 cwd、不带 `--resume`、注册完成才成功、并发单飞 |
+| `tests/property/host-omp-ui.property.test.mjs` | 只读 JSONL 扫描：header 非首行、续写链尾、mtime、缺 cwd、损坏诊断与自定义根目录 |
+| `tests/property/host-omp-ui.property.test.mjs` | 汇总所有实例的 session-dir，列表与恢复使用同一目录集合，断线后保留 |
+| `tests/property/host-omp-ui-web.property.test.mjs` / `manager-web-catalog-contract.test.mjs` | 命令 pending/result 关联、权威模型更新、会话切换隔离；全机目录不被实例快照覆盖 |
+| `tests/property/host-omp-ui.property.test.mjs` | 所有状态变更命令的成功/失败回执与宿主回读 `meta.update` |
+| `tests/property/host-omp-ui.property.test.mjs` / `launch-context-cleanup-contract.test.mjs` | 一次性 0600 凭据、argv 不含 token、不安全权限/符号链接拒绝、TTL 清理 |
+| `tests/property/host-omp-ui.property.test.mjs` | tmux 后续命令失败但会话存活时保留凭据、真正失败才清理并回错 |
+| `tests/property/host-omp-ui.property.test.mjs` | 单图标、点击打开固定 URL、异步 create/destroy、迁移无重复与诊断不泄 token |
+| `tests/property/host-omp-ui-web.property.test.mjs` | 外链仅 http(s)、拒绝控制字符/危险协议、`noopener noreferrer` |
+| `tests/property/host-omp-ui.property.test.mjs` | factory 强制 eager 且不启动端口、`/web` 命令、`session_start` 启动/装饰/装 editor、子代理跳过；TUI/RPC/print 主会话注册与 shutdown 注销、官方事件订阅、`plan_review_requested` 解决、`session_shutdown` 清理 |
+| `tests/property/host-omp-ui-web.property.test.mjs` | `snapshot` 水合、`transcript.delta` 流式拼接、`draft.sync` rev 仲裁、`interaction.open/close`、`surface.frame` 归约与不同实例的会话隔离 |
 
 ## 已知残余与升级关注点
 

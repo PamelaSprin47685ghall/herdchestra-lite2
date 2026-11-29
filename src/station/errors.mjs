@@ -35,12 +35,12 @@ export function docText(key, vars) {
 export const BATCH_DOC = {
 	INVALID_PATH: "invalid-path",
 	INVALID_SCOPE_ID: "invalid-path",
-	INVALID_FSM: "invalid-fsm",
+	INVALID_OCCAM: "invalid-occam",
 	INVALID_BUDGET: "invalid-budget",
 	INVALID_ARGUMENT: "invalid-argument",
 	INVALID_TARGETS: "invalid-targets",
 	ROLE_ESCALATION: "role-escalation",
-	DEVOPS_ALREADY_RUNNING: "devops-already-running",
+	REVIEWER_ALREADY_RUNNING: "reviewer-already-running",
 };
 
 const UNKNOWN_ROLE = "unknown";
@@ -90,7 +90,7 @@ const REFUSALS = {
 						targetRole: d.targetRole,
 					},
 	},
-	DEVOPS_ALREADY_RUNNING: {
+	REVIEWER_ALREADY_RUNNING: {
 		vars: (d) => ({ activePath: d.activePath ?? "another scope" }),
 		details: (d) => ({ index: d.index, path: d.path, activePath: d.activePath }),
 	},
@@ -154,7 +154,7 @@ const DOC_KEY = {
 	UNKNOWN_UPSCOPE: "unknown-upscope",
 	UPSCOPE_NOT_READY: "upscope-not-ready",
 	ROLE_ESCALATION: "role-escalation",
-	DEVOPS_ALREADY_RUNNING: "devops-already-running",
+	REVIEWER_ALREADY_RUNNING: "reviewer-already-running",
 	CHILD_SPAWNER_UNAVAILABLE: "child-spawner-unavailable",
 	FORK_CONTEXT_EXCEEDED: "fork-context-exceeded",
 	MODEL_UNKNOWN: "model-unknown",

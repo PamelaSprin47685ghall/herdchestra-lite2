@@ -344,10 +344,11 @@ export async function spawnChildTicket(spec, ports) {
 		if (!cancelled) {
 			try {
 				await session.settleInFlightMessagePersistence?.();
-				const branch = session?.manager?.getBranch?.();
+				const manager = childStation?.manager ?? session?.manager;
+				const branch = manager?.getBranch?.();
 				const finalLeaf = Array.isArray(branch)
 					? closedLeafId(branch)
-					: (session?.manager?.getLeafId?.() ?? null);
+					: (manager?.getLeafId?.() ?? null);
 				const occupancy = childStation?.measuredOccupancy?.() ?? null;
 				updateRecordSnapshot(ledger, spec.forkId, {
 					...(typeof finalLeaf === "string" && finalLeaf !== ""

@@ -41,7 +41,8 @@ Nothing remains worth changing. No tool is bound; answer the user.
 ## fork.subscope-status
 
 {{marker}} role {{role}}, depth {{depth}}, upscope {{upscopePath}}, caller {{callerPath}}.
-State machine: {{fsm}}
+Process (occam):
+{{occam}}
 Turns left: {{remaining}}. Targets: {{targets}}.
 
 ## fork.subscope-cross-caller

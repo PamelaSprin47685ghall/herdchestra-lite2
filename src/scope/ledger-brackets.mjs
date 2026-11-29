@@ -49,7 +49,7 @@ function defaultRootMeta() {
 
 export function createBracketLedger() {
   const ledger = {
-    version: 3,
+    version: 4,
     // Monotonic directory version: bumps on register, markReady, abandon,
     // or Root directory metadata changes.
     dirSeq: 0,
@@ -182,8 +182,8 @@ export function registerFork(ledger, spec, options = {}) {
   if (!isNonEmptyString(s.ownerId)) {
     return failure("INVALID_OWNER", "ownerId must be a non-empty string.");
   }
-  if (!isNonEmptyString(s.fsm)) {
-    return failure("INVALID_FSM", "fsm must be a non-empty string.");
+  if (!isNonEmptyString(s.occam)) {
+    return failure("INVALID_OCCAM", "occam must be a non-empty string.");
   }
   if (!isDepth(s.depth)) {
     return failure("INVALID_DEPTH", "depth must be a non-negative integer.");
@@ -249,7 +249,7 @@ export function registerFork(ledger, spec, options = {}) {
     ownerId: s.ownerId,
     callerPath,
     levelKey,
-    fsm: s.fsm.trim(),
+    occam: s.occam.trim(),
     profession: typeof s.profession === "string" ? s.profession.trim() : "",
     depth: s.depth,
     childDepth: s.depth + 1,
@@ -395,7 +395,7 @@ export function markReady(ledger, forkId, outcome = {}) {
  * ledger baseline re-serialized the whole delivered transcript, so a long
  * session's journal grew with the square of its own history.
  *
- * Only the body goes. `fsm`, `targets`, `budget`, snapshot metadata and the
+ * Only the body goes. `occam`, `targets`, `budget`, snapshot metadata and the
  * outcome stay for directory display and downstream spy forks.
  */
 export function releaseRecordText(ledger, forkId) {

@@ -27,13 +27,13 @@ export const jsParameters = Object.freeze({
 			additionalProperties: true,
 			description:
 				"Always pass an object; pass an array only when the payload is genuinely a list. Never pass a bare string: a bare string is ambiguous between a literal value and serialized JSON, and a JSON-looking string will be decoded, so the runtime would have to guess. A JSON-encoded object or array is accepted only as a fallback; wrap string payloads in an object, e.g. { text: '...' }. " +
-				"MANDATORY payload bay for every non-trivial text value: file bodies (`write` `content`), diffs/patches (`edit` `old_string`/`new_string`), `scope_return` `dafny`, `scope_fork` `fsm`, `ask` `html`, heredocs, or ANY string with two lines, quotes, backticks, or `${`. Write `inputs` BEFORE `code` every time (`inputs: { body: \"...\" }` -> `inputs.body`). Values here cross ONE JSON layer only — never parsed as JS source, never double-escaped; an object arrives verbatim as a runtime object. Skipping `inputs` because you think \"I will escape this string carefully inside `code`\" is the #1 self-inflicted `SyntaxError` failure mode: nothing executes, the burned turn stays on the ledger forever, and you re-emit the whole payload anyway. Omit `inputs` ONLY when `code` contains nothing longer than short paths or identifiers.",
+				"MANDATORY payload bay for every non-trivial text value: file bodies (`write` `content`), diffs/patches (`edit` `old_string`/`new_string`), `scope_return` `dafny`, `scope_fork` `occam`, `ask` `html`, heredocs, or ANY string with two lines, quotes, backticks, or `${`. Write `inputs` BEFORE `code` every time (`inputs: { body: \"...\" }` -> `inputs.body`). Values here cross ONE JSON layer only — never parsed as JS source, never double-escaped; an object arrives verbatim as a runtime object. Skipping `inputs` because you think \"I will escape this string carefully inside `code`\" is the #1 self-inflicted `SyntaxError` failure mode: nothing executes, the burned turn stays on the ledger forever, and you re-emit the whole payload anyway. Omit `inputs` ONLY when `code` contains nothing longer than short paths or identifiers.",
 		},
 		code: {
 			type: "string",
 			minLength: 1,
 			description:
-				"SHORT async JS glue ONLY (`api`, `state`, `inputs` in scope; bare expression returns implicitly, statement body needs `return`; always `await` api calls). NEVER embed multiline text, file bodies, patches, `dafny`, `fsm`, `html`, or heredocs here. STOP-TRIGGER: if you catch yourself typing `\\n`, a backtick, `${`, or escaped quotes inside `code`, STOP IMMEDIATELY — you are walking straight into a two-layer escaping `SyntaxError` that kills the call before any api method runs and burns the turn for nothing. Put the payload in `inputs.<key>` and pass `inputs.<key>` here instead.",
+				"SHORT async JS glue ONLY (`api`, `state`, `inputs` in scope; bare expression returns implicitly, statement body needs `return`; always `await` api calls). NEVER embed multiline text, file bodies, patches, `dafny`, `occam`, `html`, or heredocs here. STOP-TRIGGER: if you catch yourself typing `\\n`, a backtick, `${`, or escaped quotes inside `code`, STOP IMMEDIATELY — you are walking straight into a two-layer escaping `SyntaxError` that kills the call before any api method runs and burns the turn for nothing. Put the payload in `inputs.<key>` and pass `inputs.<key>` here instead.",
 		},
 	},
 });
@@ -168,19 +168,19 @@ const CONTROL_PLANE_BLOCK = `/**
  * space; whether one is callable this turn is decided by the live binding
  * printed in the REPL probe, never by this declaration.
  */
-type ScopeRole = "manager" | "devops" | "editor" | "inspector";
+type ScopeRole = "manager" | "reviewer" | "editor" | "inspector";
 
 interface ScopeForkItem {
 	/**
-	 * New subscope path ending in "<role>.<name>" (manager | devops | editor | inspector).
+	 * New subscope path ending in "<role>.<name>" (manager | reviewer | editor | inspector).
 	 * Bare name ("editor.eve") is relative to state.scope; "../inspector.peter/editor.eve"
-	 * or "/manager.tom/devops.alice" inherits that upscope's last-turn context snapshot
+	 * or "/inspector.peter/reviewer.alice" inherits that upscope's last-turn context snapshot
 	 * while delivering scope_return back to you (the caller). A segment without a role,
 	 * a wider role than yours, a duplicate path, an unknown or unready upscope, and a
-	 * second running devops all fail closed.
+	 * second running reviewer all fail closed.
 	 */
 	path: string;
-	fsm: string;
+	occam: string;
 	profession: string;
 	n: number;
 	/** Allowed tool turn budgets for the target role. Omit or {} for a manager and a pure-reasoning inspector. */

@@ -4,6 +4,35 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.0.0] — 2026-11-29
+
+### Breaking
+
+- `scope_fork` replaces `fsm` with `occam` (minimal CSP pseudocode using `SEQ`,
+  `PAR`, `ALT`, `IF`, `WHILE`) and renames the `devops` role to `reviewer`
+  (`ROLE_REVIEWER`, `REVIEWER_ALREADY_RUNNING`, `INVALID_OCCAM`). The bracket
+  ledger version advances from `3` to `4` with no legacy dual-read.
+
+### Changed
+
+- `scope.hard` adds the clean-eyes Golden workflow (`/inspector.A` discovery,
+  `/inspector.A/manager.A` parallel `editor` fan-out, and `/inspector.A/reviewer.A`
+  branching from pre-edit discovery for independent diff and test verification).
+- `workspace.clean` is rewritten from scratch around external repository
+  boundaries, plain communication, and single focused manual-mode questions,
+  removing unconditional `AGENTS.md` reads and early-edit nudges that conflicted
+  with `scope.hard`.
+- `host-omp-ui/shared/tool-view.mjs` summarizes `entry.occam` by folding lines
+  and skipping leading `SEQ`/`PAR`/`ALT`/`IF` combinators before truncating.
+- Test suite migrates from the legacy unit suite to `fast-check` property suites
+  under `tests/property/` alongside `tests/architecture/`.
+
+### Fixed
+
+- `spawnChildTicket` seals `safeSnapshotLeafId` from `childStation.manager`
+  before falling back to `session.manager`, so real child sessions persist their
+  final closed leaf for downstream upscope inheritance.
+
 ## [11.1.2] — 2026-11-29
 
 ### Changed

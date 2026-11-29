@@ -187,7 +187,7 @@ import { mergeHost, shapeHost } from "../core/host-shape.mjs";
  * this; it is not an admission gate.
  */
 function runningCountsByRole(ledger) {
-	const counts = { manager: 1, devops: 0, editor: 0, inspector: 0 };
+	const counts = { manager: 1, reviewer: 0, editor: 0, inspector: 0 };
 	for (const forkId of Array.isArray(ledger?.order) ? ledger.order : []) {
 		const record = forkOf(ledger, forkId);
 		if (!record || record.status !== "running") continue;

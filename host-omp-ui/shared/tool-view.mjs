@@ -108,6 +108,17 @@ export function readRange(args) {
 }
 
 
+function summarizeOccam(value) {
+  const lines = String(value ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  while (lines.length > 1 && /^(?:SEQ|PAR|ALT|IF)$/i.test(lines[0])) {
+    lines.shift();
+  }
+  return lines.join(" · ").slice(0, 80);
+}
+
 /**
  * One view for the scope control plane, or null for every other tool.
  *
@@ -122,11 +133,11 @@ export function describeScopeCall(name, args, output) {
       const forks = Array.isArray(spec.forks) ? spec.forks : [];
     const requested = forks.map((fork) => {
       const entry = fork ?? {};
-      // The path carries the role ("devops.api"), so the card shows the
+      // The path carries the role ("reviewer.api"), so the card shows the
       // privilege and the context tree without a second field.
       const path = String(entry.path ?? "?");
-      const fsm = String(entry.fsm ?? "").slice(0, 80);
-      return fsm ? `${path} — ${fsm}` : path;
+      const occam = summarizeOccam(entry.occam);
+      return occam ? `${path} — ${occam}` : path;
     });
     const described = typeof spec.description === "string" && spec.description !== "" ? spec.description : "";
     return {

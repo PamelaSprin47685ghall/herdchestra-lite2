@@ -13,7 +13,7 @@ export function buildChildIdentity(spec = {}, deps = {}) {
 		upscopePath: typeof spec.upscopePath === "string" ? spec.upscopePath : null,
 		callerPath: typeof spec.callerPath === "string" ? spec.callerPath : null,
 		ownScopeId: typeof spec.ownScopeId === "string" ? spec.ownScopeId : null,
-		fsm: typeof spec.fsm === "string" ? spec.fsm : null,
+		occam: typeof spec.occam === "string" ? spec.occam : null,
 		budget:
 			spec.budget && typeof spec.budget === "object" ? { ...spec.budget } : null,
 		time: Number.isFinite(spec.time) && spec.time > 0 ? spec.time : null,

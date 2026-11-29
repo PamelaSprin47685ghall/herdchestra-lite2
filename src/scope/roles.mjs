@@ -5,14 +5,14 @@
 // scope may call, and privilege narrows monotonically down the tree.
 
 export const ROLE_MANAGER = "manager";
-export const ROLE_DEVOPS = "devops";
+export const ROLE_REVIEWER = "reviewer";
 export const ROLE_EDITOR = "editor";
 export const ROLE_INSPECTOR = "inspector";
 
 /** Highest privilege first. */
 export const ROLES = Object.freeze([
 	ROLE_MANAGER,
-	ROLE_DEVOPS,
+	ROLE_REVIEWER,
 	ROLE_EDITOR,
 	ROLE_INSPECTOR,
 ]);
@@ -24,7 +24,7 @@ export const ROLES = Object.freeze([
  */
 export const ROLE_CAPACITY = Object.freeze({
 	[ROLE_MANAGER]: 3,
-	[ROLE_DEVOPS]: 1,
+	[ROLE_REVIEWER]: 1,
 	[ROLE_EDITOR]: 10,
 	[ROLE_INSPECTOR]: 10,
 });
@@ -32,7 +32,7 @@ export const ROLE_CAPACITY = Object.freeze({
 /** Smaller rank means more privilege. */
 export const ROLE_RANK = Object.freeze({
 	[ROLE_MANAGER]: 0,
-	[ROLE_DEVOPS]: 1,
+	[ROLE_REVIEWER]: 1,
 	[ROLE_EDITOR]: 2,
 	[ROLE_INSPECTOR]: 3,
 });
@@ -40,7 +40,7 @@ export const ROLE_RANK = Object.freeze({
 /** One path segment: `<role>.<name>` where `name` is an existing scope id. */
 // The role is the first capture group: `roleOfSegment` reads `match[1]`.
 export const ROLE_SEGMENT_SOURCE =
-	"(manager|devops|editor|inspector)\\.[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*";
+	"(manager|reviewer|editor|inspector)\\.[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*";
 
 export const ROLE_SEGMENT_PATTERN = `^${ROLE_SEGMENT_SOURCE}$`;
 
@@ -122,8 +122,8 @@ export function roleTools(role, hostToolNames) {
 			(name) => typeof name === "string" && !EXEC_TOOLS.has(name),
 		);
 	}
-	if (role === ROLE_DEVOPS) {
-		// `devops` keeps every host tool the projection does not exclude.
+	if (role === ROLE_REVIEWER) {
+		// `reviewer` keeps every host tool the projection does not exclude.
 		return names.filter((name) => typeof name === "string");
 	}
 	// No role means no host tool: an unnamed scope keeps only the control plane.
@@ -147,12 +147,12 @@ export function filterRoleBudget(role, budget) {
 	return out;
 }
 
-/** The one running `devops` in a fork list, or null. */
-export function runningDevops(forks) {
+/** The one running `reviewer` in a fork list, or null. */
+export function runningReviewer(forks) {
 	for (const record of Array.isArray(forks) ? forks : []) {
 		if (!record || record.status !== "running") continue;
-		if (roleOfPath(record.path) === ROLE_DEVOPS) return record;
-		if (record.role === ROLE_DEVOPS) return record;
+		if (roleOfPath(record.path) === ROLE_REVIEWER) return record;
+		if (record.role === ROLE_REVIEWER) return record;
 	}
 	return null;
 }

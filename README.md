@@ -25,7 +25,7 @@ Herdchestra 给 omp 会话加上的不是"又一个子代理"，而是一套**�
 ```mermaid
 flowchart LR
   R["根会话 / manager<br/>保留自己的模型、上下文、消息线"] --> A["inspector.risk<br/>只读审查 · 12 回合"]
-  R --> B["devops.gate<br/>构建与测试 · bash 24 回合"]
+  R --> B["reviewer.gate<br/>干净眼验证与测试 · bash 24 回合"]
   R --> C["editor.patch<br/>限定文件 · 8 回合"]
   A -.->|scope_return 交接单| R
   B -.->|scope_return 交接单| R
@@ -40,16 +40,16 @@ flowchart LR
 
 ### 并行是默认值，不是优化项
 
-一次 `scope_fork` 接收一个数组，数组里每一项就是一个独立 scope。审查、构建、改文件、查资料可以同时开始，互不等待。探针按角色报告空闲人手：**3 个 manager（含根）、1 个 devops、10 个 editor、10 个 inspector**。这是报告口径，不是硬上限；真正的准入约束是同一时刻只允许 1 个 devops 在跑。
+一次 `scope_fork` 接收一个数组，数组里每一项就是一个独立 scope。审查、构建、改文件、查资料可以同时开始，互不等待。探针按角色报告空闲人手：**3 个 manager（含根）、1 个 reviewer、10 个 editor、10 个 inspector**。这是报告口径，不是硬上限；真正的准入约束是同一时刻只允许 1 个 reviewer 在跑。
 
 ### 角色即权限，路径即身份
 
-每个 scope 路径都写成 `<角色>.<名字>`，例如 `inspector.risk`、`devops.gate`。角色只能收窄，不能越级：
+每个 scope 路径都写成 `<角色>.<名字>`，例如 `inspector.risk`、`reviewer.gate`。角色只能收窄，不能越级：
 
 | 角色 | 能做什么 | 不能做什么 |
 |---|---|---|
 | `manager` | 规划、分叉、汇合、回答 | 直接读写文件、跑命令 |
-| `devops` | 全部宿主工具：shell、构建、测试、读写 | 同时只能有一个在跑 |
+| `reviewer` | 全部宿主工具：干净眼审查、shell、构建、测试、读写 | 同时只能有一个在跑；不做默认单人实现者 |
 | `editor` | 读文件、改文件 | 不能执行命令、不能开子任务 |
 | `inspector` | 只读检索、审查、联网查证 | 不能写、不能执行 |
 
@@ -130,15 +130,15 @@ await api.scope_fork({
   forks: [
     {
       path: "inspector.risk",
-      fsm: "states: 枚举改动面 → 逐条核对失败路径 → 记录 file:line 与严重度; transition: 证据不足时退回读取; parallel: 审查与复现两条线并行",
+      occam: "SEQ\n  PAR\n    枚举改动面并核对失败路径\n    构造边界输入核对可疑行为\n  WHILE 存在缺证据的疑点\n    回读源码补证\n  return file:line 与严重度",
       profession: "You are a security reviewer in the tradition of Dan Kaminsky: evidence first, no unproven claim.",
       n: 12,
       targets: ["src", "host-omp/src"],
     },
     {
-      path: "devops.gate",
-      fsm: "states: 跑 lint 与测试 → 归类失败 → 单文件复现; transition: 3 次未复现则缩小输入; parallel: 无",
-      profession: "You are a build engineer who reports only what actually ran.",
+      path: "reviewer.gate",
+      occam: "SEQ\n  核对真实 git diff 与改动前不变量\n  跑 lint 与针对性测试\n  return 验证结果与未决风险",
+      profession: "You are an independent reviewer who reports only what actually ran.",
       n: 10,
       budget: { bash: 24, read: 8 },
     },
@@ -185,7 +185,7 @@ omp plugin link .
 | `constitution` | `off` / `core` / `full` | `full` | 工作纪律、边界与诚实报告 |
 | `framing` | `off` / `plan` / `full` | `off` | 目标、模型、残差与决策 |
 | `scope` | `off` / `adaptive` / `aggressive` / `hard` | `hard` | 何时分叉、如何并行；`hard` 启用 `state.scopes_summary` |
-| `workspace` | `off` / `clean` / `personal` / `full` | `clean` | `clean`：仓库约定、对外文风、早落地；`personal` 另加设计记录；`full` 再加元技能 |
+| `workspace` | `off` / `clean` / `personal` / `full` | `clean` | `clean`：外部仓库边界、对外文风、聚焦提问；`personal` 另加设计记录；`full` 再加元技能 |
 
 同一组名字也是环境变量：`HERD_CHINESE`、`HERD_TESTING`、`HERD_CONSTITUTION`、`HERD_FRAMING`、`HERD_SCOPE`、`HERD_WORKSPACE`。优先级是显式环境变量 > 持久化状态 > 默认值。`HERD_HERD=off` 会关闭 `/herd` 与 `/herd-goal`。
 

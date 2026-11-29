@@ -31,7 +31,7 @@ A successor edits one module without learning a second convention. After the ref
 | Fork capability delivery | One immutable `ForkContext` injected at construction (`this.fork`) | 12 default lambdas patched after construction (`bindForkPorts`/`bindHostForkPorts`) | A capability set that is a function of time cannot be stated as an invariant; `childSpawnPort` failed at call time while other ports failed at construction |
 | Process-wide sharing | `ForkProcess` value object held by the host slot and passed in | `Symbol.for(...)` on the ledger, module-level `RUNNING_BY_LEDGER`, lazy `defineProperty` WeakMaps | Four carriers, contradictory arbitration (`first-wins` vs `last-wins`), no single owner |
 | Ledger runtime cache | Non-enumerable `Symbol` field on the ledger and record themselves | Module-level `ledgers`/`owners` WeakMaps | Hidden global state outside the aggregate, unreachable from the station's invariants |
-| Host shape | Grouped shape only; `shapeHost({})` output unchanged | Keep the flat legacy bag beside the grouped one | Two conventions for one fact; only `tests/turn-wiring.test.mjs:74` consumed the flat key |
+| Host shape | Grouped shape only; `shapeHost({})` output unchanged | Keep the flat legacy bag beside the grouped one | Two conventions for one fact; only `tests/property/scope-ledger.property.test.mjs` consumed the flat key |
 | Station size | Facade plus three pure domain cores (`usage-sample`, `directory-baseline`, `projection`) | Leave 1204 lines / ~62 methods, passing `this` to free functions | Handing `this` to a free function exposes every internal field to a sibling module |
 | Receipt pricing | One `childReceiptText(spec)` render used for both price and send | `priceFor()` renders, `spec.receipt` renders again, `withProfession` splices by line index | Pricing a different record than the one sent is a defect this repo already forbids |
 | Skill records | `tests/architecture/skill-records.test.mjs` asserts every backticked path exists | Leave `.agent/skills/**` unread by any test | A stale version claim ("snapshot goes to 2") survived because nothing read it |
@@ -72,7 +72,7 @@ src/core/primitives.mjs         # isPlainObject, isLocalPlainObject, failure, pu
 src/core/host-shape.mjs         # shapeHost/mergeHost, grouped shape only (moved out of station.mjs)
 src/scope/ledger-*.mjs          # ledger state machine, serialization, charge; the runtime cache is a
                                 # non-enumerable Symbol on the ledger and on each record
-src/scope/ledger-brackets.mjs   # BRACKET_LEDGER_VERSION = 3 (ledgerShapeOk accepts 3)
+src/scope/ledger-brackets.mjs   # BRACKET_LEDGER_VERSION = 4 (ledgerShapeOk accepts 4)
 src/scope/state.mjs             # STATE_VERSION = 2 (exported once as VERSION)
 src/scope/entry-plan.mjs        # STATE_ENTRY_VERSION = 3 — three numbers, three homes
 src/station/domain/fork-context.mjs    # immutable ForkContext; a missing capability throws at build
@@ -97,7 +97,7 @@ host-omp-ui/src/station/domain/{delta-merger,protocol-codec,ticket-result}.mjs
 - **Host bag:** grouped shape only; the 22 keys of `HOST_CONTRACT` minus `ENGINE_ONLY_HOST_KEYS` are exactly what `shapeHost({})` returns.
 - **Fork ledger selection:** `selectForkLedger({identity, indexed, restored, create})` returns `{ledger, source, filled, adopt}`; the wiring calls it and honors `adopt`, deciding nothing itself.
 - **Join:** one `joinEnvelope(station, record)` and one render entry point; `finalizeJoin` keeps its `(toolCallId, record)` signature (three test doubles call it, one on the prototype).
-- **UI frames:** `SERVER_FRAMES` (14 names) plus the four direct frames (`command.pending`, `command.result`, `history.page`, `client.error`) must each have a `case` in `host-omp-ui/web/src/protocol/{store.ts,reducers/frames.ts}` (`tests/host-omp-ui/frame-vocabulary.test.mjs`).
+- **UI frames:** `SERVER_FRAMES` (14 names) plus the four direct frames (`command.pending`, `command.result`, `history.page`, `client.error`) must each have a `case` in `host-omp-ui/web/src/protocol/{store.ts,reducers/frames.ts}` (`tests/property/host-omp-ui.property.test.mjs`).
 - **Receipt metadata:** `skillReceipt` may attach non-text metadata (`capKeys`, the projection's tool list) to the receipt object. Metadata never enters the receipt text, so `capSignature`, `renderConsoleReceipt` bytes, and prefix cache are unchanged; `src/tools/spawn-ticket.mjs` reads it off the last inherited journal entry to seed a child station's `lastCapKeys`.
 - **`liveState(ctx)`:** the station's side-effect-free projection behind the `js` sandbox `state` proxy. It computes `project(this.capabilitySnapshot(ctx)).state` and must never call `stageDirMeta` — a `state` read inside a script is not a turn boundary and must not advance the directory baseline.
 - **`terminatedTurn`:** transient station state, never persisted. Set synchronously inside `executeControl` the moment a `scope_return` commits `stopLoop: true`; reset only in `finishRewind` (`src/station/handoff-state.mjs`) and the session gates (`onBeforeAgentStart`, `onSessionSwitch`, `onSessionCompact` in `src/station/gates.mjs`) — never in `prepareRequest`, or a mid-turn request would silently unlatch the very turn it is about to end.
@@ -115,7 +115,7 @@ An `edit` with fuzzy matching swallows whatever follows the anchor. Anchoring on
 |---|---|---|
 | 1 | core primitives, ledger purification, wait split, UI bridge, manager split | 5 editors on disjoint files |
 | 2A | ForkContext + ForkProcess, station split, errors table, receipts, host process-registry, skill records | parallel; the shared contract is the module list above |
-| 2B | verification | one devops run of lint plus the full suite |
+| 2B | verification | one reviewer run of lint plus the full suite |
 
 ## Verification ownership
 

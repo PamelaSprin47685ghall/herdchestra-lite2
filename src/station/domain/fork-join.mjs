@@ -15,12 +15,12 @@ import { coerceComplex, isPlainObject } from "../../core/primitives.mjs";
 import { normalizeBudget, validBudget } from "../../scope/turns.mjs";
 import { normalizeTargets, validTargets } from "../../scope/targets.mjs";
 import {
-	ROLE_DEVOPS,
+	ROLE_REVIEWER,
 	canActOn,
 	filterRoleBudget,
 	roleOfPath,
 	roleOfSegment,
-	runningDevops,
+	runningReviewer,
 } from "../../scope/roles.mjs";
 import { resolveModelSelector } from "../../scope/model-selector.mjs";
 import { modelKey } from "../models.mjs";
@@ -93,8 +93,8 @@ export function decideForkAdmission({
 export function validateFork(args) {
 	const input = coerceComplex(args);
 	const item = isPlainObject(input) ? input : {};
-	const fsm = trimText(item.fsm);
-	if (fsm === "") return { ok: false, code: "INVALID_FSM" };
+	const occam = trimText(item.occam);
+	if (occam === "") return { ok: false, code: "INVALID_OCCAM" };
 	// A budget is optional: a manager holds no host tool, and a pure-reasoning
 	// inspector may need none. The role check happens in `decideRegister`, once
 	// the path names the role.
@@ -130,7 +130,7 @@ export function validateFork(args) {
 	return {
 		ok: true,
 		path: rawPath,
-		fsm,
+		occam,
 		profession,
 		budget,
 		targets: hasTargets ? normalizeTargets(targetsRaw) : [],
@@ -235,7 +235,7 @@ export function decideRegister({
 		batchPaths.add(pathLower);
 
 		// The name is the privilege. The caller may only open an equal or narrower
-		// role, and one `devops` runs globally at a time. The editor-targets and
+		// role, and one `reviewer` runs globally at a time. The editor-targets and
 		// budget rules are strict in the model-facing copy only: targets pass
 		// through as declared, and budget keys the role cannot hold are stripped
 		// instead of rejecting the batch.
@@ -253,13 +253,13 @@ export function decideRegister({
 				targetRole: role,
 			};
 		}
-		if (role === ROLE_DEVOPS) {
-			const active = runningDevops(records);
-			const batched = next.find((entry) => entry.role === ROLE_DEVOPS);
+		if (role === ROLE_REVIEWER) {
+			const active = runningReviewer(records);
+			const batched = next.find((entry) => entry.role === ROLE_REVIEWER);
 			if (active || batched) {
 				return {
 					ok: false,
-					code: "DEVOPS_ALREADY_RUNNING",
+					code: "REVIEWER_ALREADY_RUNNING",
 					index,
 					path: resolved.path,
 					activePath: active?.path ?? batched?.path ?? resolved.path,

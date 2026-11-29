@@ -8,7 +8,7 @@
 
 import { createHash } from "node:crypto";
 import { deadlineInfo } from "../../scope/clock.mjs";
-import { ROLE_CAPACITY, ROLE_MANAGER, roleTools } from "../../scope/roles.mjs";
+import { ROLE_CAPACITY, ROLE_MANAGER, ROLE_REVIEWER, roleTools } from "../../scope/roles.mjs";
 import { renderYamlView } from "../../format/yaml-view.mjs";
 import { formatUnits as formatAmount } from "../../core/primitives.mjs";
 
@@ -28,7 +28,7 @@ export const BASE_TOOLS = Object.freeze([
   	new Set(["ask", "todo", "wait", "js", "goal"]),
   );
 
-/** Join present role phrases as "3+ managers, 10+ editors and 1 devops". */
+/** Join present role phrases as "3+ managers, 10+ editors and 1 reviewer". */
 function joinRoleList(parts) {
 	if (parts.length === 1) return parts[0];
 	return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -40,7 +40,7 @@ function joinRoleList(parts) {
  * Capacity is fixed per role; `runningByRole` counts the scopes now running,
  * root included. A role at or over capacity is dropped, and the whole line
 	 * disappears when every role is full. `+` marks a count as a lower bound;
-	 * `devops` is a single slot and takes no `+`. The projection mints the line
+	 * `reviewer` is a single slot and takes no `+`. The projection mints the line
 	 * only for a manager whose active `scope` feature is `hard`.
 	 */
 function idleHandsSummary(runningByRole) {
@@ -49,7 +49,7 @@ function idleHandsSummary(runningByRole) {
 		{ key: ROLE_MANAGER, label: "managers", plus: true },
 		{ key: "inspector", label: "inspectors", plus: true },
 		{ key: "editor", label: "editors", plus: true },
-		{ key: "devops", label: "devops", plus: false },
+		{ key: ROLE_REVIEWER, label: "reviewer", plus: false },
 	];
 	const present = [];
 	let hands = 0;
@@ -64,7 +64,7 @@ function idleHandsSummary(runningByRole) {
 	if (present.length === 0) return null;
 	const list = joinRoleList(present.map((role) => role.text));
 	const verb =
-		present.length === 1 && present[0].label === "devops" && present[0].idle === 1
+		present.length === 1 && present[0].label === "reviewer" && present[0].idle === 1
 			? "is"
 			: "are";
 	return `${list} ${verb} on the clock with nothing to do. ${hands}+ paid-for hands sit idle while you work alone; parallel capacity burns, and nobody will assign them work for you. You are the bottleneck; every hour you serialize is a choice. Give them the next slices now, before your successor inherits a roster of spectators.`;

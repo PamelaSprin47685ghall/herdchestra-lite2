@@ -301,7 +301,7 @@ function childReceiptText(spec) {
       depth: spec.childDepth,
       upscopePath,
       callerPath,
-      fsm: spec.fsm,
+      occam: spec.occam,
       remaining: budgetText(spec.budget),
       targets: targetsText(spec.targets),
     }),

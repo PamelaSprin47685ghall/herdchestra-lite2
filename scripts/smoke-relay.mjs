@@ -200,7 +200,7 @@ await check("scope_fork refuses without a child spawner", async () => {
 				forks: [
 					{
 						path: "inspector.probe",
-						fsm: "probe",
+						occam: "SEQ\n  read src/probe.mjs\n  return findings",
 						profession: "You are a probe engineer.",
 						n: 1,
 						budget: { read: 1 },

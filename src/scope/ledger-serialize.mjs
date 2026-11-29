@@ -134,7 +134,7 @@ export function validRecord(forkId, record) {
   if (!isPlainObject(record)) return false;
   if (record.forkId !== forkId) return false;
   if (!isNonEmptyString(record.ownerId)) return false;
-  if (!isNonEmptyString(record.fsm)) return false;
+  if (!isNonEmptyString(record.occam)) return false;
   if (!isDepth(record.depth)) return false;
   if (!STATUSES.has(record.status)) return false;
   if (!Number.isInteger(record.openSeq) || record.openSeq < 0) return false;
@@ -176,7 +176,7 @@ export function validRecord(forkId, record) {
   }
   // Absent on a legacy bare-id record; the name encodes the role otherwise.
   if (record.role !== null && record.role !== undefined) {
-    if (record.role !== "manager" && record.role !== "devops" && record.role !== "editor" && record.role !== "inspector") {
+    if (record.role !== "manager" && record.role !== "reviewer" && record.role !== "editor" && record.role !== "inspector") {
       return false;
     }
   }
@@ -208,7 +208,7 @@ export function validLedger(value) {
  */
 function shapeOk(value, { mirror }) {
   if (!isPlainObject(value)) return false;
-  if (value.version !== 3) return false;
+  if (value.version !== 4) return false;
   for (const key of ["seq", "closedSeq", "receiveSeq"]) {
     if (!Number.isInteger(value[key]) || value[key] < 0) return false;
   }

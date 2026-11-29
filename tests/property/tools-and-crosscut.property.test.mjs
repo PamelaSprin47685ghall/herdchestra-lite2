@@ -1,0 +1,492 @@
+// Property-based tests for src/tools (beat, join-wait, js-protocol, js-ticket),
+// src/transcript, src/format/yaml-view, src/prompts/inject, src/relay, and src/handoff (审计.md §5 & §9).
+
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { renderYamlView } from "../../src/format/yaml-view.mjs";
+import { appendHandoffCompaction, countHandoffCompactions } from "../../src/handoff/session.mjs";
+import { defaultFeatures } from "../../src/features/herd/features.mjs";
+import { loadDoc, placeholderNames, render } from "../../src/prompts/index.mjs";
+import { injectSystemPrompt, persistentOperatingSkill } from "../../src/prompts/inject.mjs";
+import { collectUserPrompts, mergeUserPrompts } from "../../src/relay/prompts.mjs";
+import { createForkRegistry, notifyWaiters } from "../../src/scope/fork-registry.mjs";
+import { forkOf } from "../../src/scope/ledger-charge.mjs";
+import {
+	createBracketLedger,
+	markReady,
+	readyChildren,
+	registerFork,
+} from "../../src/scope/ledger-brackets.mjs";
+import {
+	BEAT_CLOSED,
+	BEAT_NO_MORE_WAITS,
+	BEAT_STEERED,
+	createBeat,
+	opClassOf,
+	TOOL_INTERRUPT_ABORT_REASON,
+} from "../../src/tools/beat.mjs";
+import { createTools } from "../../src/tools/catalog.mjs";
+import { waitForReady } from "../../src/tools/join-wait.mjs";
+import { jsonSchemaToTs, renderCapabilitiesDts } from "../../src/tools/js-protocol.mjs";
+import { formatReplValue } from "../../src/tools/js-ticket.mjs";
+import { spawnChildTicket } from "../../src/tools/spawn-ticket.mjs";
+import { messageChars, prefixChars, sliceChars } from "../../src/transcript/measure.mjs";
+import { arbSimpleMessage } from "../helpers/arbitraries.mjs";
+
+// ---------------------------------------------------------------------------
+// 5.1 Beat concurrent interrupt state machine (BT-1 .. BT-7)
+// ---------------------------------------------------------------------------
+describe("src/tools/beat — 并发中断状态机 (BT-1..BT-7)", () => {
+	test("BT-5: opClassOf 精确划分 park vs work", () => {
+		fc.assert(
+			fc.property(fc.oneof(fc.constantFrom("scope_join", "wait", "ask", "read", "edit", "bash"), fc.string()), (name) => {
+				const cls = opClassOf(name);
+				expect(["park", "work"]).toContain(cls);
+				expect(cls === "park").toBe(name === "scope_join" || name === "wait" || name === "ask");
+			}),
+			{ numRuns: 300 },
+		);
+	});
+
+	test("BT-1..4 & BT-6: 决策一次性闩锁、steer/interrupt 分类、中止覆盖面与关闭后拒绝 (fc.commands)", () => {
+		const opNameArb = fc.constantFrom("scope_join", "wait", "ask", "read", "edit", "bash");
+
+		fc.assert(
+			fc.property(
+				fc.array(
+					fc.record({
+						name: opNameArb,
+						finished: fc.boolean(),
+					}),
+					{ minLength: 0, maxLength: 8 },
+				),
+				fc.boolean(),
+				(opSpecs, soft) => {
+					const ac = new AbortController();
+					const beat = createBeat({ signal: ac.signal });
+					const handles = [];
+
+					for (const spec of opSpecs) {
+						const h = beat.beginOp(spec.name, {});
+						handles.push({ ...spec, handle: h });
+						if (spec.finished) {
+							beat.endOp(h);
+							// BT-6: endOp is idempotent
+							beat.endOp(h);
+						}
+					}
+
+					const hasLiveWork = handles.some((x) => !x.finished && opClassOf(x.name) === "work");
+					const reason = soft ? TOOL_INTERRUPT_ABORT_REASON : new Error("hard-abort");
+					ac.abort(reason);
+
+					// BT-2: soft abort => steer iff live work exists; hard abort => always interrupt
+					const expectedDecision = soft && hasLiveWork ? "steer" : "interrupt";
+					expect(beat.decision).toBe(expectedDecision);
+
+					// BT-3: abort coverage matches decision
+					for (const item of handles) {
+						if (item.finished) continue;
+						if (expectedDecision === "interrupt") {
+							expect(item.handle.controller.signal.aborted).toBe(true);
+						} else {
+							const isPark = opClassOf(item.name) === "park";
+							expect(item.handle.controller.signal.aborted).toBe(isPark);
+						}
+					}
+
+					// BT-4: after steer (before seal/close), park throws BEAT_NO_MORE_WAITS, work throws BEAT_STEERED
+					if (expectedDecision === "steer") {
+						try {
+							beat.beginOp("scope_join", {});
+							expect.unreachable();
+						} catch (e) {
+							expect(e.code).toBe(BEAT_NO_MORE_WAITS);
+						}
+						try {
+							beat.beginOp("read", {});
+							expect.unreachable();
+						} catch (e) {
+							expect(e.code).toBe(BEAT_STEERED);
+						}
+					}
+
+					// BT-6: sealOps closes ops and subsequent rejectIfClosed throws BEAT_CLOSED
+					beat.sealOps();
+					expect(beat.hasInFlightOps()).toBe(false);
+					beat.dispose();
+				},
+			),
+			{ numRuns: 300 },
+		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 5.2 Join wait & concurrent wakeup (JW-1..4, ST-JOIN-4)
+// ---------------------------------------------------------------------------
+describe("src/tools/join-wait — 并发等待与唤醒 (JW-1..4, ST-JOIN-4)", () => {
+	test("JW-1: 已中止的 signal 绝不消费 ready 记录", async () => {
+		await fc.assert(
+			fc.asyncProperty(fc.integer({ min: 1, max: 4 }), async (m) => {
+				const reg = createForkRegistry();
+				const ledger = createBracketLedger();
+				for (let i = 0; i < m; i++) {
+					registerFork(ledger, {
+						forkId: `f${i}`,
+						ownerId: "root",
+						depth: 1,
+						path: `/inspector.n${i}`,
+						occam: "SEQ\n  S0",
+						profession: "t",
+						budget: { read: 2 },
+					});
+					markReady(ledger, `f${i}`, { record: `r${i}` });
+				}
+				const ac = new AbortController();
+				ac.abort(new Error("pre-aborted"));
+				const res = await waitForReady(reg, ledger, { ownerId: "root", signal: ac.signal });
+				expect(res.ok).toBe(false);
+				expect(res.code).toBe("JOIN_INTERRUPTED");
+				// All m ready records remain unconsumed
+				expect(readyChildren(ledger, "root").length).toBe(m);
+			}),
+			{ numRuns: 50 },
+		);
+	});
+
+	test("ST-JOIN-4 & JW-2: k 个并发 join 与 m 个子任务 => 成功数 === min(k, m)，其余 NO_UNRECEIVED_WORK", async () => {
+		await fc.assert(
+			fc.asyncProperty(
+				fc.integer({ min: 1, max: 4 }),
+				fc.integer({ min: 0, max: 4 }),
+				async (k, m) => {
+					const reg = createForkRegistry();
+					const ledger = createBracketLedger();
+					for (let i = 0; i < m; i++) {
+						registerFork(ledger, {
+							forkId: `f${i}`,
+							ownerId: "root",
+							depth: 1,
+							path: `/inspector.n${i}`,
+							occam: "SEQ\n  S0",
+							profession: "t",
+							budget: { read: 2 },
+						});
+					}
+
+					// Start k concurrent waiters
+					const promises = Array.from({ length: k }, () => waitForReady(reg, ledger, { ownerId: "root" }));
+
+					// Mark all m children ready and notify
+					for (let i = 0; i < m; i++) {
+						markReady(ledger, `f${i}`, { record: `out-${i}` });
+						notifyWaiters(reg);
+					}
+					notifyWaiters(reg);
+
+					const results = await Promise.all(promises);
+					const okCount = results.filter((r) => r.ok).length;
+					const noWorkCount = results.filter((r) => !r.ok && r.code === "NO_UNRECEIVED_WORK").length;
+					expect(okCount).toBe(Math.min(k, m));
+					expect(okCount + noWorkCount).toBe(k);
+				},
+			),
+			{ numRuns: 60 },
+		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 5.3 & 5.4 js-ticket & js-protocol (JS-2, PR-1 .. PR-5)
+// ---------------------------------------------------------------------------
+describe("src/tools/js-protocol & js-ticket — 协议生成与 REPL 格式化 (JS-2, PR-1..5)", () => {
+	test("JS-2: formatReplValue 永不抛，字符串原样穿透，undefined 正确处理输出", () => {
+		fc.assert(
+			fc.property(fc.string({ maxLength: 50 }), (s) => {
+				expect(formatReplValue(s, [])).toBe(s);
+			}),
+			{ numRuns: 200 },
+		);
+		expect(formatReplValue(undefined, [])).toBe("undefined");
+		fc.assert(
+			fc.property(fc.array(fc.string({ minLength: 1, maxLength: 20 }), { minLength: 1, maxLength: 5 }), (outs) => {
+				const formatted = formatReplValue(undefined, outs);
+				for (const o of outs) expect(formatted).toContain(o);
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	test("PR-1 & PR-2 & PR-3: renderCapabilitiesDts 排列无关、排除 js/todo/goal、注释转义无裸 */", () => {
+		const specArb = fc.record({
+			name: fc.stringMatching(/^[a-z][a-z0-9_]{1,10}$/),
+			description: fc.oneof(
+				fc.string({ maxLength: 40 }),
+				fc.constantFrom("close */ attack", "**/", "line1\n*/\nline2"),
+			),
+			parameters: fc.constant({ type: "object", properties: { a: { type: "string" } } }),
+		});
+
+		fc.assert(
+			fc.property(
+				fc.uniqueArray(specArb, { maxLength: 6, selector: (s) => s.name }),
+				(specs) => {
+					const out1 = renderCapabilitiesDts(specs);
+					const reversed = [...specs].reverse();
+					const out2 = renderCapabilitiesDts(reversed);
+					// PR-1: permutation invariance
+					expect(out1).toBe(out2);
+
+					// PR-3: no premature comment termination inside JSDoc blocks
+					const commentBlocks = out1.match(/\/\*\*[\s\S]*?\*\//g) ?? [];
+					for (const blk of commentBlocks) {
+						const inner = blk.slice(3, -2);
+						expect(inner.includes("*/")).toBe(false);
+					}
+				},
+			),
+			{ numRuns: 250 },
+		);
+	});
+
+	test("PR-4: jsonSchemaToTs 全函数性（任意 JSON 值均返回字符串且不抛）", () => {
+		fc.assert(
+			fc.property(fc.jsonValue(), (val) => {
+				const ts = jsonSchemaToTs(val);
+				expect(typeof ts).toBe("string");
+				expect(ts.length).toBeGreaterThan(0);
+			}),
+			{ numRuns: 400 },
+		);
+		expect(jsonSchemaToTs(false)).toBe("never");
+		expect(jsonSchemaToTs(true)).toBe("unknown");
+		expect(jsonSchemaToTs(null)).toBe("unknown");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 5.5 Transcript measure equivalence (TR-1, TR-5)
+// ---------------------------------------------------------------------------
+describe("src/transcript/measure — 字符计量等价式 (TR-1, TR-5)", () => {
+	test("TR-1: prefixChars(msgs, n) === sliceChars(msgs.slice(0, n)) 且单调不减", () => {
+		fc.assert(
+			fc.property(
+				fc.array(arbSimpleMessage, { maxLength: 10 }),
+				fc.integer({ min: -3, max: 15 }),
+				(msgs, n) => {
+					const clamped = Math.max(0, Math.min(n, msgs.length));
+					expect(prefixChars(msgs, clamped)).toBe(sliceChars(msgs.slice(0, clamped)));
+					expect(prefixChars(msgs, clamped)).toBeGreaterThanOrEqual(0);
+					// Additivity: total equals sum of individual messageChars
+					const sum = msgs.reduce((acc, m) => acc + messageChars(m), 0);
+					expect(sliceChars(msgs)).toBe(sum);
+				},
+			),
+			{ numRuns: 300 },
+		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 5.6 YAML view, Prompts inject, Relay prompts, Handoff session (YV-1, PM-1, RL-1, HS-1)
+// ---------------------------------------------------------------------------
+describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, PM-1, RL-1, HS-1)", () => {
+	test("YV-1: renderYamlView 总函数、确定性、容忍循环引用/BigInt/Symbol/函数", () => {
+		fc.assert(
+			fc.property(fc.jsonValue(), (val) => {
+				const a = renderYamlView(val);
+				const b = renderYamlView(val);
+				expect(typeof a).toBe("string");
+				expect(a).toBe(b);
+			}),
+			{ numRuns: 300 },
+		);
+
+		// Adversarial JS values: circular, BigInt, Symbol, Function
+		const circ = { name: "loop", big: 123n, sym: Symbol("x"), fn: () => {} };
+		circ.self = circ;
+		expect(() => renderYamlView(circ)).not.toThrow();
+		expect(typeof renderYamlView(circ)).toBe("string");
+	});
+
+	test("PM-2: spawnChildTicket 通过 childStation.manager 封口 safeSnapshotLeafId（真实宿主无 session.manager）", async () => {
+		const registry = createForkRegistry();
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "f-leaf",
+			ownerId: "root",
+			depth: 0,
+			path: "/inspector.a",
+			occam: "SEQ\n  read src/a.mjs\n  return map",
+			profession: "You are an inspector.",
+			budget: { read: 2 },
+		});
+		const messages = [];
+		const branchEntries = [
+			{ id: "entry-user-1", type: "message", message: { role: "user", content: "birth" } },
+			{ id: "entry-asst-1", type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }] } },
+		];
+		const childManager = {
+			getBranch: () => branchEntries,
+			getLeafId: () => "entry-asst-1",
+		};
+		// Note: `session` intentionally has NO `.manager` property (mimicking real omp AgentSession).
+		const session = {
+			agent: { id: "agent-leaf", state: { messages, stopReason: "stop" } },
+			async prompt(text) {
+				messages.push({ role: "user", content: text });
+				messages.push({ role: "assistant", content: [{ type: "text", text: "sealed" }] });
+				markReady(ledger, "f-leaf", { ok: true, record: "findings" });
+			},
+			async settleInFlightMessagePersistence() {},
+		};
+		await spawnChildTicket(
+			{
+				forkId: "f-leaf",
+				path: "/inspector.a",
+				upscopePath: "/",
+				callerPath: "/",
+				childDepth: 1,
+				occam: "SEQ\n  read src/a.mjs\n  return map",
+				receipt: "You are now in the scope /inspector.a,",
+			},
+			{
+				registry,
+				ledger,
+				createSession: async () => ({ ok: true, session, originEntryId: "entry-0" }),
+				prepareChild: () => ({
+					station: {
+						manager: childManager,
+						adoptChildBranch() {},
+						seedCapKeys() {},
+						measuredOccupancy: () => 4321,
+					},
+					ctx: {},
+				}),
+			},
+		);
+		expect(forkOf(ledger, "f-leaf").safeSnapshotLeafId).toBe("entry-asst-1");
+		expect(forkOf(ledger, "f-leaf").snapshotContextTokens).toBe(4321);
+	});
+
+	test("PM-3: occam、reviewer、Golden workflow 与 clean-room workspace.clean 提示词与协议契约", () => {
+		for (const docName of ["system", "errors", "receipts/scope", "receipts/relay", "tools/fork-join", "vibe-mode"]) {
+			const doc = loadDoc(docName);
+			for (const text of Object.values(doc)) {
+				const vars = Object.fromEntries(placeholderNames(text).map((k) => [k, "X"]));
+				expect(() => render(text, vars)).not.toThrow();
+			}
+		}
+
+		const forkDoc = loadDoc("tools/fork-join");
+		expect(forkDoc["fork.occam"]).toContain("SEQ");
+		expect(forkDoc["fork.occam"]).toContain("PAR");
+		expect(forkDoc["fork.occam"]).toContain("ALT");
+		expect(forkDoc["fork.fsm"]).toBeUndefined();
+		expect(Object.values(forkDoc).join("\n")).not.toMatch(/\bdevops\b/i);
+
+		const errDoc = loadDoc("errors");
+		expect(errDoc["invalid-occam"]).toContain("occam");
+		expect(errDoc["missing-occam"]).toContain("occam");
+		expect(errDoc["reviewer-already-running"]).toContain("reviewer");
+		expect(errDoc["invalid-fsm"]).toBeUndefined();
+		expect(errDoc["missing-fsm"]).toBeUndefined();
+		expect(errDoc["devops-already-running"]).toBeUndefined();
+
+		const dts = renderCapabilitiesDts([]);
+		expect(dts).toContain('type ScopeRole = "manager" | "reviewer" | "editor" | "inspector";');
+		expect(dts).toContain("occam: string;");
+		expect(dts).not.toMatch(/\bfsm\b/);
+		expect(dts).not.toMatch(/\bdevops\b/);
+
+		const [jsTool] = createTools({ stationFor: () => null, tickets: {} });
+		expect(jsTool.description).toContain("`scope_fork` (`occam`)");
+		expect(jsTool.description).not.toMatch(/\bfsm\b/);
+		expect(jsTool.parameters.properties.inputs.description).toContain("`scope_fork` `occam`");
+		expect(jsTool.parameters.properties.code.description).not.toMatch(/\bfsm\b/);
+
+		expect(persistentOperatingSkill.trim().split(/\s+/).length).toBeLessThanOrEqual(1300);
+
+		const defaultPrompt = injectSystemPrompt("Host.", { features: defaultFeatures() });
+		expect(defaultPrompt).toContain("### Golden workflow");
+		expect(defaultPrompt).toContain("/inspector.A/manager.A");
+		expect(defaultPrompt).toContain("/inspector.A/reviewer.A");
+		expect(defaultPrompt).toContain("### External repository boundary");
+		expect(defaultPrompt).toContain("Fei Xiaotong");
+		expect(defaultPrompt).toContain("Annie Dillard");
+		expect(defaultPrompt).not.toContain("Obey AGENTS.md as much as possible");
+		expect(defaultPrompt).not.toContain("Land concrete changes early");
+		expect(defaultPrompt).not.toMatch(/\bdevops\b/i);
+	});
+
+	test("PM-1: injectSystemPrompt 包含原内容且重复注入幂等", () => {
+		fc.assert(
+			fc.property(fc.string({ maxLength: 80 }), (base) => {
+				const once = injectSystemPrompt(base);
+				const twice = injectSystemPrompt(once);
+				expect(twice).toBe(once);
+				if (base.trim().length > 0) {
+					expect(once).toContain(base.trim());
+				}
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	test("RL-1: mergeUserPrompts 幂等、保序、只追加；collectUserPrompts 过滤非真实用户消息", () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.stringMatching(/^[a-z0-9]{1,12}$/), { maxLength: 8 }),
+				fc.array(fc.stringMatching(/^[a-z0-9]{1,12}$/), { maxLength: 8 }),
+				(a, b) => {
+					expect(mergeUserPrompts(a, a)).toEqual(a);
+					const merged = mergeUserPrompts(a, b);
+					// Archive is always a prefix of merged
+					expect(merged.slice(0, a.length)).toEqual(a);
+					expect(merged.length).toBeGreaterThanOrEqual(a.length);
+					// Self-merge is always idempotent
+					expect(mergeUserPrompts(merged, merged)).toEqual(merged);
+				},
+			),
+			{ numRuns: 300 },
+		);
+
+		fc.assert(
+			fc.property(fc.array(arbSimpleMessage, { maxLength: 8 }), (msgs) => {
+				const collected = collectUserPrompts(msgs);
+				expect(Array.isArray(collected)).toBe(true);
+				expect(collected.every((s) => typeof s === "string")).toBe(true);
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	test("HS-1: appendHandoffCompaction 单调计数", () => {
+		fc.assert(
+			fc.property(fc.integer({ min: 0, max: 6 }), (k) => {
+				const entries = [];
+				const fakeManager = {
+					getBranch: () => entries,
+					appendCompaction(summary, _unused, firstKeptEntryId, tokensBefore, details) {
+						entries.push({
+							type: "compaction",
+							summary,
+							firstKeptEntryId,
+							tokensBefore,
+							details,
+						});
+						return `c-${entries.length}`;
+					},
+				};
+				expect(countHandoffCompactions(fakeManager)).toBe(0);
+				for (let i = 1; i <= k; i++) {
+					appendHandoffCompaction(fakeManager, `sum-${i}`, 100 * i, `e${i}`);
+					expect(countHandoffCompactions(fakeManager)).toBe(i);
+				}
+			}),
+			{ numRuns: 100 },
+		);
+	});
+});

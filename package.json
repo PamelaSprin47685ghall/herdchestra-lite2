@@ -1,6 +1,6 @@
 {
 	"name": "herdchestra-lite2",
-	"version": "11.1.2",
+	"version": "12.0.0",
 	"description": "Herdchestra: parallel work scopes, autopilot, and a handoff relay — an integration workbench built on DeerFlow",
 	"type": "module",
 	"license": "SEE LICENSE IN LICENSE",
@@ -38,12 +38,13 @@
 	},
 	"scripts": {
 		"test": "bun test tests",
-		"test:gate": "bun test tests/architecture tests/host-omp-ui",
+		"test:gate": "bun test tests/architecture tests/property",
 		"lint": "eslint .",
 		"sync:dev": "bun scripts/sync-plugin.mjs",
 		"smoke:relay": "bun scripts/smoke-relay.mjs"
 	},
 	"devDependencies": {
-		"eslint": "10.15.0"
+		"eslint": "10.15.0",
+		"fast-check": "^4.11.0"
 	}
 }

@@ -181,9 +181,9 @@ omp plugin link .
 | 开关 | 取值 | 默认 | 影响 |
 |---|---|---|---|
 | `chinese` | `off` / `on` | `on` | 中文思考与回复要求 |
-| `testing` | `off` / `no-red` / `lean` | `lean` | 静态优先、聚焦验证、未跑检查的交接 |
+| `testing` | `off` / `no-red` / `lean` | `off` | 静态优先、聚焦验证、未跑检查的交接 |
 | `constitution` | `off` / `core` / `full` | `full` | 工作纪律、边界与诚实报告 |
-| `framing` | `off` / `plan` / `full` | `full` | 目标、模型、残差与决策 |
+| `framing` | `off` / `plan` / `full` | `off` | 目标、模型、残差与决策 |
 | `scope` | `off` / `adaptive` / `aggressive` / `hard` | `hard` | 何时分叉、如何并行；`hard` 启用 `state.scopes_summary` |
 | `workspace` | `off` / `clean` / `personal` / `full` | `clean` | `clean`：仓库约定、对外文风、早落地；`personal` 另加设计记录；`full` 再加元技能 |
 

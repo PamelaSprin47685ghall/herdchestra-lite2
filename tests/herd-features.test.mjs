@@ -36,9 +36,9 @@ describe("the feature table", () => {
 		}
 		expect(defaultFeatures()).toEqual({
 			chinese: "on",
-			testing: "lean",
+			testing: "off",
 			constitution: "full",
-			framing: "full",
+			framing: "off",
 			scope: "hard",
 			workspace: "clean",
 		});
@@ -47,12 +47,8 @@ describe("the feature table", () => {
 	test("default sections follow feature order; full expands the meta-skill sentinel", () => {
 		expect(featureSections(defaultFeatures())).toEqual([
 			"chinese.on",
-			"testing.no-red",
-			"testing.lean",
 			"constitution.core",
 			"constitution.full",
-			"framing.plan",
-			"framing.full",
 			"scope.hard",
 			"workspace.clean",
 		]);
@@ -178,7 +174,7 @@ describe("the /herd command parser", () => {
 		expect(parsed).toMatchObject({
 			kind: "show",
 			feature: "testing",
-			state: "lean",
+			state: "off",
 			states: ["off", "no-red", "lean"],
 		});
 	});
@@ -189,7 +185,7 @@ describe("the /herd command parser", () => {
 			kind: "set",
 			feature: "testing",
 			state: "no-red",
-			previous: "lean",
+			previous: "off",
 			text: "fix it",
 		});
 		expect(parseHerdCommand("testing LEAN", defaultFeatures()).state).toBe("lean");

@@ -156,7 +156,7 @@ test("observer on binds both provider hooks", () => {
 test("features start at their defaults and survive a persist round trip", () => {
 	const fresh = createState();
 	expect(fresh.features).toEqual(defaultFeatures());
-	expect(fresh.features.testing).toBe("lean");
+	expect(fresh.features.testing).toBe("off");
 
 	fresh.features.testing = "no-red";
 	fresh.relay.goal = true;
@@ -172,7 +172,7 @@ test("features start at their defaults and survive a persist round trip", () => 
 	// The retired switch is dropped, never reopened as a goal session.
 	expect(migrated.features.autopilot).toBeUndefined();
 	expect(migrated.relay?.goal === true).toBe(false);
-	expect(migrated.features.testing).toBe("lean");
+	expect(migrated.features.testing).toBe("off");
 });
 
 test("the command table registers one bare herd command", async () => {
@@ -210,7 +210,7 @@ test("one bare command sets a feature and sends optional text once", () => {
 		null,
 	);
 
-	expect(station.state.features.testing).toBe("lean");
+	expect(station.state.features.testing).toBe("off");
 	const on = station.onHerdCommand("testing no-red hello");
 	expect(on).toMatchObject({ ok: true, kind: "set", feature: "testing", state: "no-red", text: "hello" });
 	expect(station.state.features.testing).toBe("no-red");

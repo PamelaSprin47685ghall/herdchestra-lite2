@@ -70,7 +70,7 @@ describe("persistence", () => {
 		const restored = deserializeState(legacy);
 		expect(restored.features.autopilot).toBeUndefined();
 		expect(restored.relay?.goal === true).toBe(false);
-		expect(restored.features.testing).toBe("lean");
+		expect(restored.features.testing).toBe("off");
 	});
 
 	test("an invalid stored feature value falls back", () => {
@@ -79,7 +79,7 @@ describe("persistence", () => {
 		stored.features.testing = "maybe";
 		stored.features.scope = "nope";
 		const restored = deserializeState(stored);
-		expect(restored.features.testing).toBe("lean");
+		expect(restored.features.testing).toBe("off");
 		expect(restored.features.scope).toBe("hard");
 	});
 });
@@ -119,23 +119,22 @@ describe("prompt assembly", () => {
 		}
 	});
 
-	test("defaults carry the current policy", () => {
+	test("defaults carry the standing policy but not the testing and framing ladders", () => {
 		const text = prompt(defaultFeatures());
 		for (const marker of [
 			"Punish You Otherwise",
-			"Do not run Red",
-			"not tested yet",
 			"Chesterton",
 			"grandpa rules",
 			"Bayesian",
-			"three gates",
 			"sqrt(n)",
 			"orthogonal seams",
 			"Fei Xiaotong",
 		]) {
 			expect(text).toContain(marker);
 		}
-		expect(text.split("Do not run Red").length - 1).toBe(1);
+		for (const marker of ["Do not run Red", "not tested yet", "three gates"]) {
+			expect(text).not.toContain(marker);
+		}
 	});
 
 	test("testing states are a ladder", () => {
@@ -243,7 +242,7 @@ describe("onHerdCommand", () => {
 		const result = onHerdCommand(station, "testing maybe");
 		expect(result.ok).toBe(false);
 		expect(result.code).toBe("INVALID_FEATURE_STATE");
-		expect(station.state.features.testing).toBe("lean");
+		expect(station.state.features.testing).toBe("off");
 		expect(station.calls.persist).toBe(0);
 	});
 
@@ -251,7 +250,7 @@ describe("onHerdCommand", () => {
 		const station = fakeStation(defaultFeatures(), "off");
 		const result = onHerdCommand(station, "testing off");
 		expect(result).toMatchObject({ ok: false, code: "HERD_UNAVAILABLE" });
-		expect(station.state.features.testing).toBe("lean");
+		expect(station.state.features.testing).toBe("off");
 	});
 });
 

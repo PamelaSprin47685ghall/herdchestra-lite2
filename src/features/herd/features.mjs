@@ -30,7 +30,7 @@ export const FEATURES = Object.freeze({
 	}),
 	testing: freezeFeature({
 		states: ["off", "no-red", "lean"],
-		fallback: "lean",
+		fallback: "off",
 		sections: {
 			"no-red": ["testing.no-red"],
 			lean: ["testing.no-red", "testing.lean"],
@@ -46,7 +46,7 @@ export const FEATURES = Object.freeze({
 	}),
 	framing: freezeFeature({
 		states: ["off", "plan", "full"],
-		fallback: "full",
+		fallback: "off",
 		sections: {
 			plan: ["framing.plan"],
 			full: ["framing.plan", "framing.full"],

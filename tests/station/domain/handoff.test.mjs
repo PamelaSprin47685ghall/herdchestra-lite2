@@ -53,19 +53,13 @@ describe("parseReturnOath", () => {
 describe("decideScopeReturn", () => {
 	const childRecord = Object.freeze({ forkId: "f1", status: "running", ownerId: "root", woken: false });
 
-	test("refuses invalid oath, blank dafny, and mixed tool batches before touching state", () => {
+	test("refuses invalid oath and blank dafny before touching state", () => {
 		expect(
 			decideScopeReturn({ isRoot: true, args: { dafny: "ok", [RETURN_OATH_KEY]: false } }),
 		).toEqual({ ok: false, code: "INVALID_RETURN_OATH" });
 		expect(
 			decideScopeReturn({ isRoot: true, args: { dafny: "   ", ...CONTINUE } }),
 		).toEqual({ ok: false, code: "MISSING_DAFNY" });
-		expect(
-			decideScopeReturn({ isRoot: true, mixedToolCalls: true, args: { dafny: "ok", ...CONTINUE } }),
-		).toEqual({ ok: false, code: "MIXED_RETURN_TOOL_CALLS" });
-		expect(
-			decideScopeReturn({ isRoot: false, identityForkId: "f1", record: childRecord, mixedToolCalls: true, args: { dafny: "ok", ...OATH } }),
-		).toEqual({ ok: false, code: "MIXED_RETURN_TOOL_CALLS" });
 	});
 
 	test("child small handoff (continue oath) rewinds and stops the loop", () => {

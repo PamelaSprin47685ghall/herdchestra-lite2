@@ -1,7 +1,14 @@
 // Station registry: one station per session manager, plus the active registry.
 
 import { PORT_NAMES } from "../core/ports/registry.mjs";
-import { identityForAgent } from "../scope/fork-registry.mjs";
+import {
+	clearIdentity,
+	clearOutcome,
+	conversationKeyOf,
+	identityForAgent,
+	unregisterLiveInterrupt,
+} from "../scope/fork-registry.mjs";
+import { cancelTree } from "./gates.mjs";
 import { SessionStation } from "./station.mjs";
 import { shapeHost } from "../core/host-shape.mjs";
 import { IMPLEMENTATION_KEYS, missingPortsError } from "./ports-contract.mjs";
@@ -127,6 +134,44 @@ export function createStationRegistry(options = {}) {
 		}
 	}
 
+	function sessionKeyFor(managerKey) {
+		return (host.session?.conversationKey ?? conversationKeyOf)(managerKey ?? null);
+	}
+
+	function retireEntry(station, sessionKey) {
+		if (!station) return;
+		const ledger = station.forkLedgerPort?.() ?? null;
+		const ownerId = station.forkOwnerId?.() ?? null;
+		station.retire?.();
+		if (ledger) {
+			cancelTree(station, ownerId ?? "root", "session switched");
+		}
+		if (ownerId === null) {
+			forkWiring?.process?.ledgerByConversation?.delete(sessionKey);
+			if (forkWiring?.registry) {
+				forkWiring.registry.ledgerKeyed?.delete(sessionKey);
+				if (sessionKey && typeof sessionKey === "object") {
+					forkWiring.registry.ledgers?.delete(sessionKey);
+				}
+				if (station.manager && typeof station.manager === "object") {
+					forkWiring.registry.ledgers?.delete(station.manager);
+				}
+				if (Array.isArray(ledger?.order)) {
+					for (const forkId of ledger.order) {
+						clearOutcome(forkWiring.registry, forkId);
+						clearIdentity(forkWiring.registry, forkId);
+						unregisterLiveInterrupt(forkWiring.registry, forkId);
+					}
+				}
+			}
+			if (forkWiring && forkWiring.ledger === ledger) {
+				forkWiring.ledger = null;
+			}
+		}
+		forkWiring?.states?.delete?.(station);
+		forkWiring?.process?.states?.delete?.(station);
+	}
+
 	const registry = {
 		/** The one frozen table chosen at startup; every reader shares it. */
 		ports() {
@@ -159,7 +204,24 @@ export function createStationRegistry(options = {}) {
 			if (!key || (typeof key !== "object" && typeof key !== "function")) {
 				return orphanStation !== null;
 			}
-			return stations.has(key);
+			const entry = stations.get(key);
+			if (!entry) return false;
+			return entry.sessionKey === sessionKeyFor(key);
+		},
+		resetSession(ctx) {
+			const key = host.session?.managerOf?.(ctx) ?? ctx ?? null;
+			if (!key || (typeof key !== "object" && typeof key !== "function")) {
+				if (!orphanStation) return false;
+				const old = orphanStation;
+				orphanStation = null;
+				retireEntry(old, null);
+				return true;
+			}
+			const entry = stations.get(key);
+			if (!entry) return false;
+			stations.delete(key);
+			retireEntry(entry.station, entry.sessionKey);
+			return true;
 		},
 		stationFor(ctx) {
 			const key = host.session?.managerOf?.(ctx) ?? ctx ?? null;
@@ -173,29 +235,34 @@ export function createStationRegistry(options = {}) {
 				}
 				return orphanStation;
 			}
-			let station = stations.get(key);
-			if (!station) {
-				station = new SessionStation(
-					host.session?.managerOf?.(ctx) ?? null,
-					host,
-					tickets,
-					registry,
-					pricingCatalog,
-				);
-				stations.set(key, station);
-				attachStationPorts(station, ctx ?? null);
-				return station;
+			const sessionKey = sessionKeyFor(key);
+			const entry = stations.get(key);
+			if (entry && entry.sessionKey === sessionKey) {
+				// A station is cached for the whole session. Its first attach may
+				// have run before the interactive UI existed (or before the host
+				// session was remembered), and a display snapshot would then stay
+				// null forever. Give the composition root a cheap refresh every time
+				// the station is reached; the refresh only fills missing UI state.
+				try {
+					wiring.onStationRefresh?.(entry.station, ctx ?? null);
+				} catch (error) {
+					entry.station.noteError?.("activation", error);
+				}
+				return entry.station;
 			}
-			// A station is cached for the whole session. Its first attach may
-			// have run before the interactive UI existed (or before the host
-			// session was remembered), and a display snapshot would then stay
-			// null forever. Give the composition root a cheap refresh every time
-			// the station is reached; the refresh only fills missing UI state.
-			try {
-				wiring.onStationRefresh?.(station, ctx ?? null);
-			} catch (error) {
-				station.noteError?.("activation", error);
+			if (entry) {
+				stations.delete(key);
+				retireEntry(entry.station, entry.sessionKey);
 			}
+			const station = new SessionStation(
+				host.session?.managerOf?.(ctx) ?? null,
+				host,
+				tickets,
+				registry,
+				pricingCatalog,
+			);
+			stations.set(key, { sessionKey, station });
+			attachStationPorts(station, ctx ?? null);
 			return station;
 		},
 	};

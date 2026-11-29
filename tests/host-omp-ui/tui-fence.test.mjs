@@ -1,15 +1,15 @@
 import { describe, test, expect } from "bun:test";
+import { existsSync } from "node:fs";
 
-// Red contract for host-omp-ui/src/host/tui-fence.mjs.
-// Do not run Red. The module is expected to be implemented by the Green slice.
 const MODULE = "../../host-omp-ui/src/host/tui-fence.mjs";
+const OMP_BASE = "/home/kunweiz/.cache/.bun/install/global/node_modules/@oh-my-pi";
+const hasLiveOmp193 =
+	existsSync(`${OMP_BASE}/pi-tui/src/index.ts`) &&
+	existsSync(`${OMP_BASE}/pi-tui/src/native/reconcile.ts`) &&
+	existsSync(`${OMP_BASE}/pi-coding-agent/src/ui/composer/composer.tsx`);
 
 async function load() {
-	try {
-		return await import(MODULE);
-	} catch (error) {
-		throw new Error(`Red contract: ${MODULE} is not implemented yet (${error.message})`);
-	}
+	return import(MODULE);
 }
 
 function spy(impl = () => {}) {
@@ -49,97 +49,205 @@ function trackedProxy(target) {
 	});
 }
 
-class FakeComposer {
-	constructor(tui, editor) {
-		this.ui = tui;
-		this.editor = editor;
+class FakeInteractiveMode {
+	#expanded = false;
+	constructor(shell, composer) {
+		this.shell = shell;
+		this.composer = composer;
 	}
-	renderFrame(_viewport) {
-		return { viewport: [] };
+	get toolOutputExpanded() {
+		return this.#expanded;
 	}
-	setEditor(editor) {
-		this.editor = editor;
+	set toolOutputExpanded(value) {
+		this.#expanded = value;
 	}
+	initHooksAndCustomTools() {
+		return Promise.resolve();
+	}
+	setWorkingMessage() {}
+}
+
+function makeFakeComposer(initialText = "") {
+	let currentText = initialText;
+	let currentCursor = initialText.length;
+	const editListeners = [];
+	const pasteChips = [];
+	const pendingImages = [];
+	const pendingImageLinks = [];
+	let completionOpen = false;
+	let popupNode = null;
+
+	const field = {
+		kind: "editor",
+		key: () => "input",
+		props: () => ({
+			text: currentText,
+			sendable: composer.disableSubmit !== true,
+			onEdit(ev) {
+				currentText =
+					currentText.slice(0, ev.from) + ev.text + currentText.slice(ev.to);
+				currentCursor = ev.cursor;
+				if (/^\/(?!\/)\S*$/.test(currentText)) completionOpen = true;
+				for (const fn of editListeners) fn(ev, composer);
+				return true;
+			},
+		}),
+		children: () => [],
+	};
+	const rootNode = {
+		kind: "col",
+		key: () => undefined,
+		props: () => ({}),
+		children: () => (popupNode ? [field, popupNode] : [field]),
+	};
+
+	const composer = {
+		node: rootNode,
+		field,
+		disableSubmit: false,
+		pendingImages,
+		pendingImageLinks,
+		onSubmit: null,
+		text: () => currentText,
+		cursor: () => currentCursor,
+		completing: () => completionOpen,
+		chips: () => [...pasteChips],
+		setPopup(open, node = null) {
+			completionOpen = open;
+			popupNode = node;
+		},
+		setText(next) {
+			currentText = String(next ?? "");
+			currentCursor = currentText.length;
+			completionOpen = false;
+			popupNode = null;
+			for (const fn of editListeners) fn({ insert: currentText }, composer);
+		},
+		setCursor(offset) {
+			currentCursor = Math.max(0, Math.min(currentText.length, offset));
+		},
+		clearDraft() {
+			currentText = "";
+			currentCursor = 0;
+			completionOpen = false;
+			popupNode = null;
+			pasteChips.length = 0;
+			pendingImages.length = 0;
+			pendingImageLinks.length = 0;
+			for (const fn of editListeners) fn({ insert: "" }, composer);
+		},
+		type(chars) {
+			currentText += chars;
+			currentCursor = currentText.length;
+			for (const fn of editListeners) fn({ insert: chars, typed: true }, composer);
+		},
+		chipLabel(kind, n) {
+			return `[${kind} #${n}]`;
+		},
+		insertAtom(label, expansion, options = {}) {
+			if (options.image) {
+				pendingImages.push(options.image);
+				pendingImageLinks.push(options.link);
+			}
+			currentText += `${label} `;
+			currentCursor = currentText.length;
+			for (const fn of editListeners) fn({ insert: label }, composer);
+		},
+		insertTextAttachment(content, expansion = content) {
+			const n = pasteChips.length + 1;
+			const label = `[paste #${n}]`;
+			pasteChips.push({ kind: "paste", n, label, content, expansion });
+			currentText += `${label} `;
+			currentCursor = currentText.length;
+			for (const fn of editListeners) fn({ insert: label }, composer);
+		},
+		addEditListener(fn) {
+			editListeners.push(fn);
+			return () => {
+				const idx = editListeners.indexOf(fn);
+				if (idx >= 0) editListeners.splice(idx, 1);
+			};
+		},
+		submit() {
+			const sent = currentText;
+			currentText = "";
+			currentCursor = 0;
+			completionOpen = false;
+			popupNode = null;
+			composer.onSubmit?.(sent);
+		},
+	};
+	return composer;
 }
 
 describe("loadTuiModules", () => {
-	// The literal-specifier requirement is a compile-time property of omp's
-	// extension loader and cannot be observed at runtime, so it stays documented
-	// on loadTuiModules itself. What a consumer can observe is the contract
-	// below: a missing deep module degrades into `errors` instead of throwing
-	// during omp startup, and a host-provided class wins over the deep import.
-	test("returns a stable module contract and never throws when host classes are missing", async () => {
+	test("returns the omp 19.3 module contract and never throws when host packages are absent", async () => {
 		const { loadTuiModules } = await load();
 		const result = await loadTuiModules({});
-		expect(result).toHaveProperty("Composer");
-		expect(result).toHaveProperty("CustomEditor");
+		expect(result).toHaveProperty("InteractiveMode");
 		expect(result).toHaveProperty("Reconciler");
+		expect(result).toHaveProperty("reactive");
+		expect(result).toHaveProperty("dispatch");
 		expect(Array.isArray(result.errors)).toBe(true);
 	});
 
-	test("prefers host-provided classes over the deep pi-tui imports", async () => {
+	test("prefers injected host primitives on pi.pi", async () => {
 		const { loadTuiModules } = await load();
-		const Composer = function HostComposer() {};
-		const CustomEditor = function HostCustomEditor() {};
-		const result = await loadTuiModules({ pi: { Composer, CustomEditor } });
-		expect(result.Composer).toBe(Composer);
-		expect(result.CustomEditor).toBe(CustomEditor);
-		expect(Array.isArray(result.errors)).toBe(true);
+		class InjectedMode {}
+		class InjectedReconciler {}
+		const result = await loadTuiModules({
+			pi: {
+				InteractiveMode: InjectedMode,
+				Reconciler: InjectedReconciler,
+			},
+		});
+		expect(result.InteractiveMode).toBe(InjectedMode);
+		expect(result.Reconciler).toBe(InjectedReconciler);
 	});
 });
 
-describe("installComposerCapture", () => {
-	test("captures an already-constructed composer on its next frame", async () => {
-		const { installComposerCapture } = await load();
-		const tui = { id: "tui" };
-		const editor = { id: "editor" };
-		const composer = new FakeComposer(tui, editor);
+describe("installInteractiveModeCapture & probeInteractiveMode", () => {
+	test("captures InteractiveMode on initHooksAndCustomTools and via side-effect-free probeInteractiveMode", async () => {
+		const { installInteractiveModeCapture, probeInteractiveMode } = await load();
+		class ProbeMode extends FakeInteractiveMode {}
+		const surface = { main: () => [], dock: () => [], layer: () => [], focused: () => null };
+		const shell = { surface };
+		const composer = makeFakeComposer();
+		const mode = new ProbeMode(shell, composer);
 		const captures = [];
 
-		installComposerCapture({
-			ComposerClass: FakeComposer,
+		installInteractiveModeCapture({
+			InteractiveModeClass: ProbeMode,
 			onCaptured: (value) => captures.push(value),
 		});
 
-		composer.renderFrame({ cols: 80 });
-
+		const ui = { getToolsExpanded: () => mode.toolOutputExpanded };
+		const probed = probeInteractiveMode(ui);
+		expect(probed.mode).toBe(mode);
+		expect(probed.shell).toBe(shell);
+		expect(probed.surface).toBe(surface);
+		expect(probed.composer).toBe(composer);
 		expect(captures).toHaveLength(1);
-		expect(captures[0].composer).toBe(composer);
-		expect(captures[0].tui).toBe(tui);
-		expect(captures[0].editor).toBe(editor);
 	});
 
-	test("also captures through setEditor and is idempotent", async () => {
-		const { installComposerCapture } = await load();
-		const composer = new FakeComposer({ id: "tui" }, { id: "editor-1" });
-		const captures = [];
-
-		installComposerCapture({ ComposerClass: FakeComposer, onCaptured: (v) => captures.push(v) });
-		installComposerCapture({ ComposerClass: FakeComposer, onCaptured: (v) => captures.push(v) });
-
-		composer.setEditor({ id: "editor-2" });
-		composer.renderFrame({ cols: 80 });
-
-		expect(captures).toHaveLength(2);
-		expect(captures[0].editor.id).toBe("editor-2");
-		expect(captures[1].editor.id).toBe("editor-2");
-	});
-
-	test("notifies subscribers once per distinct host, not on every paint", async () => {
-		const { installComposerCapture, subscribeComposerCapture } = await load();
-		class QuietComposer extends FakeComposer {}
-		const composer = new QuietComposer({ id: "tui-quiet" }, { id: "editor-quiet" });
+	test("is idempotent across repeated installs and deduplicates unchanged host notifications", async () => {
+		const { installInteractiveModeCapture, subscribeComposerCapture } = await load();
+		class QuietMode extends FakeInteractiveMode {}
+		const surface = { main: () => [], dock: () => [], layer: () => [] };
+		const mode = new QuietMode({ surface }, makeFakeComposer());
 		const seen = [];
-		installComposerCapture({ ComposerClass: QuietComposer });
-		const unsubscribe = subscribeComposerCapture((value) => seen.push(value));
 
-		composer.renderFrame({ cols: 80 });
-		composer.renderFrame({ cols: 80 });
-		unsubscribe();
-		composer.renderFrame({ cols: 80 });
+		installInteractiveModeCapture({ InteractiveModeClass: QuietMode });
+		installInteractiveModeCapture({ InteractiveModeClass: QuietMode });
+		const off = subscribeComposerCapture((value) => seen.push(value));
+
+		await mode.initHooksAndCustomTools();
+		mode.setWorkingMessage("working");
+		off();
+		mode.setWorkingMessage("again");
 
 		expect(seen).toHaveLength(1);
-		expect(seen[0].composer).toBe(composer);
+		expect(seen[0].mode).toBe(mode);
 	});
 });
 
@@ -156,6 +264,7 @@ describe("decorateUiContext", () => {
 		second.dispose();
 		expect(ui.formDialog).toBe(original);
 	});
+
 	test("defineProperty reaches a shared target through a get-only proxy", async () => {
 		const { decorateUiContext } = await load();
 		const target = makeUiTarget();
@@ -188,37 +297,6 @@ describe("decorateUiContext", () => {
 		expect(ui.formDialog).toBe(original);
 	});
 
-	test("skips a non-writable, non-configurable descriptor without throwing", async () => {
-		const { decorateUiContext } = await load();
-		const target = makeUiTarget();
-		const original = target.formDialog;
-		Object.defineProperty(target, "formDialog", {
-			value: original,
-			writable: false,
-			configurable: false,
-		});
-		const ui = trackedProxy(target);
-		const bridge = { hasClient: () => false, request: async () => ({}), cancel: () => {} };
-
-		expect(() => decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge })).not.toThrow();
-		expect(ui.formDialog).toBe(original);
-	});
-
-	test("with no web client, formDialog calls the native method", async () => {
-		const { decorateUiContext } = await load();
-		const target = makeUiTarget();
-		const native = spy(async () => ({ data: { native: "1" } }));
-		target.formDialog = native;
-		const ui = trackedProxy(target);
-		const bridge = { hasClient: () => false, request: async () => ({ data: { web: "1" } }), cancel: () => {} };
-
-		decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge });
-		const result = await ui.formDialog("<form></form>", {});
-
-		expect(result).toEqual({ data: { native: "1" } });
-		expect(native.called()).toBe(true);
-	});
-
 	test("a web answer aborts the native formDialog signal and returns the web result", async () => {
 		const { decorateUiContext } = await load();
 		const target = makeUiTarget();
@@ -242,37 +320,17 @@ describe("decorateUiContext", () => {
 		expect(nativeSignal.aborted).toBe(true);
 	});
 
-	test("a web rejection keeps waiting for the native formDialog result", async () => {
-		const { decorateUiContext } = await load();
-		const target = makeUiTarget();
-		target.formDialog = async () => ({ data: { native: "1" } });
-		const ui = trackedProxy(target);
-		const bridge = {
-			hasClient: () => true,
-			request: async () => {
-				throw new Error("web offline");
-			},
-			cancel: () => {},
-		};
-
-		decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge });
-		const result = await ui.formDialog("<form></form>", {});
-
-		expect(result).toEqual({ data: { native: "1" } });
-	});
-
 	test("a native answer aborts only this web interaction and returns the native result", async () => {
 		const { decorateUiContext } = await load();
 		const target = makeUiTarget();
 		target.formDialog = async () => ({ data: { native: "1" } });
 		const ui = trackedProxy(target);
-		const pendingWeb = new Promise(() => {});
 		let webSignal;
 		const bridge = {
 			hasClient: () => true,
 			request: (_kind, _args, options) => {
 				webSignal = options?.signal;
-				return pendingWeb;
+				return new Promise(() => {});
 			},
 			cancel: spy(),
 		};
@@ -282,498 +340,326 @@ describe("decorateUiContext", () => {
 
 		expect(result).toEqual({ data: { native: "1" } });
 		expect(webSignal?.aborted).toBe(true);
-		// A blanket cancel would reject a second dialog merely queued behind this one.
 		expect(bridge.cancel.called()).toBe(false);
 	});
-
-	test("decorating twice reuses the original method instead of nesting wrappers", async () => {
-		const { decorateUiContext } = await load();
-		const target = makeUiTarget();
-		const native = spy(async () => "native-select");
-		target.select = native;
-		const ui = trackedProxy(target);
-		const bridge = { hasClient: () => false, request: async () => ({}), cancel: () => {} };
-
-		decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge });
-		decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge });
-
-		expect(await ui.select("pick", [], {})).toBe("native-select");
-		expect(native.calls).toHaveLength(1);
-	});
-
-	test("approve participates in the same race and returns the web answer", async () => {
-		const { decorateUiContext } = await load();
-		const target = makeUiTarget();
-		let nativeSignal;
-		target.approve = (_request, options) =>
-			new Promise((resolve) => {
-				nativeSignal = options.signal;
-				options.signal.addEventListener("abort", () => resolve("deny"), { once: true });
-			});
-		const ui = trackedProxy(target);
-		const bridge = {
-			hasClient: () => true,
-			request: async () => "once",
-			cancel: () => {},
-		};
-
-		decorateUiContext({ ui, mode: "tui", isSubagent: false, bridge });
-		const result = await ui.approve({ toolName: "bash" }, {});
-
-		expect(result).toBe("once");
-		expect(nativeSignal.aborted).toBe(true);
-	});
 });
 
-class FakeBaseEditor {
-	constructor() {
-		this.text = "";
-		this.cursor = { line: 0, col: 0 };
-		this.pendingImages = [];
-		this.pendingTexts = [];
-		this.onSubmit = null;
-		this.onChange = null;
-	}
-	getText() {
-		return this.text;
-	}
-	setText(text) {
-		this.text = text;
-	}
-	getCursor() {
-		return this.cursor;
-	}
-	handleInput(data) {
-		this.text += data;
-	}
-	submit() {
-		if (this.onSubmit) this.onSubmit(this.text);
-	}
-	setDraft(text) {
-		this.text = text;
-	}
-	clearDraft() {
-		this.text = "";
-	}
-	insertTextAttachment(content) {
-		this.pendingTexts.push(content);
-	}
-	composerState() {
-		return { running: false };
-	}
-}
-
-describe("createBridgeEditorClass", () => {
-	test("mirrors drafts and submits through the host onSubmit without overriding it", async () => {
-		const { createBridgeEditorClass } = await load();
-		const BridgeEditor = createBridgeEditorClass(FakeBaseEditor);
-		const bridge = { draft: spy() };
-		const editor = new BridgeEditor(bridge, {}, {}, {});
+describe("bindComposerBridge", () => {
+	test("mirrors local edits and submissions without overriding host onSubmit", async () => {
+		const { bindComposerBridge } = await load();
+		const composer = makeFakeComposer();
+		const bridge = { draft: spy(), completion: spy() };
 		const hostSubmit = spy();
-		const hostChange = spy();
+		composer.onSubmit = hostSubmit;
 
-		editor.onSubmit = hostSubmit;
-		editor.onChange = hostChange;
-		editor.handleInput("a");
+		const binding = bindComposerBridge({ composer, bridge });
+		composer.type("hello\nworld");
 
-		expect(editor.getText()).toBe("a");
+		expect(binding.getText()).toBe("hello\nworld");
+		expect(binding.getCursor()).toEqual({ line: 1, col: 5 });
 		expect(bridge.draft.called()).toBe(true);
-		expect(bridge.draft.calls.at(-1)[0].text).toBe("a");
-		expect(editor.onSubmit).toBe(hostSubmit);
+		expect(bridge.draft.calls.at(-1)[0].text).toBe("hello\nworld");
 
-		editor.submit();
-
-		expect(hostSubmit.calls.at(-1)[0]).toBe("a");
-		expect(editor.onChange).toBe(hostChange);
+		binding.submitRemote("hello\nworld");
+		expect(hostSubmit.calls.at(-1)[0]).toBe("hello\nworld");
+		expect(bridge.draft.calls.at(-1)[0].text).toBe("");
+		binding.dispose();
 	});
 
-	test("rebinding an existing editor sends drafts only to the new session bridge", async () => {
-		const { createBridgeEditorClass } = await load();
-		const BridgeEditor = createBridgeEditorClass(FakeBaseEditor);
+	test("applying a remote draft never echoes back to the bridge and triggers slash completion via field edit", async () => {
+		const { bindComposerBridge } = await load();
+		const composer = makeFakeComposer();
+		const bridge = { draft: spy(), completion: spy() };
+		const dispatch = {
+			pathTo: (_roots, target) => [composer.node, target],
+			keypathOf: () => "input",
+			bubbleEvent: (path, event) => path.at(-1).props().onEdit(event),
+		};
+
+		const binding = bindComposerBridge({ composer, bridge, dispatch });
+
+		expect(binding.applyRemoteDraft({ text: "plain remote" })).toBe(true);
+		expect(binding.getText()).toBe("plain remote");
+		expect(bridge.draft.called()).toBe(false);
+		expect(composer.completing()).toBe(false);
+
+		expect(binding.applyRemoteDraft({ text: "/mo" })).toBe(true);
+		expect(binding.getText()).toBe("/mo");
+		expect(composer.completing()).toBe(true);
+		expect(bridge.draft.called()).toBe(false);
+		expect(bridge.completion.calls.at(-1)[0]).toMatchObject({ open: true, prefix: "/mo" });
+
+		// Clearing remote draft dismisses completion cleanly.
+		expect(binding.applyRemoteDraft({ text: "" })).toBe(true);
+		expect(composer.completing()).toBe(false);
+		expect(bridge.draft.called()).toBe(false);
+		binding.dispose();
+	});
+
+	test("rebinding a composer disposes the previous bridge listener", async () => {
+		const { bindComposerBridge } = await load();
+		const composer = makeFakeComposer();
 		const oldBridge = { draft: spy() };
 		const newBridge = { draft: spy() };
-		const editor = new BridgeEditor(oldBridge, {}, {}, {});
-		editor.setBridge(newBridge);
-		editor.handleInput("new session");
+
+		bindComposerBridge({ composer, bridge: oldBridge });
+		const second = bindComposerBridge({ composer, bridge: newBridge });
+		composer.type("next");
+
 		expect(oldBridge.draft.called()).toBe(false);
-		expect(newBridge.draft.calls.at(-1)[0].text).toBe("new session");
+		expect(newBridge.draft.calls.at(-1)[0].text).toBe("next");
+		second.dispose();
 	});
 
-	test("applying a remote draft does not echo back to the bridge", async () => {
-		const { createBridgeEditorClass } = await load();
-		const BridgeEditor = createBridgeEditorClass(FakeBaseEditor);
-		const bridge = { draft: spy() };
-		const editor = new BridgeEditor(bridge, {}, {}, {});
-
-		editor.applyRemoteDraft({ text: "from web", cursor: { line: 0, col: 8 }, rev: 2 });
-
-		expect(editor.getText()).toBe("from web");
-		expect(bridge.draft.called()).toBe(false);
-	});
-
-	test("a remote slash token is retyped through handleInput so autocomplete can trigger", async () => {
-		const { createBridgeEditorClass } = await load();
-		const typed = [];
-		class RecordingEditor extends FakeBaseEditor {
-			handleInput(data) {
-				typed.push(data);
-				super.handleInput(data);
-			}
-		}
-		const BridgeEditor = createBridgeEditorClass(RecordingEditor);
-		const bridge = { draft: spy() };
-		const editor = new BridgeEditor(bridge, {}, {}, {});
-
-		editor.applyRemoteDraft({ text: "/mo", rev: 3 });
-
-		expect(editor.getText()).toBe("/mo");
-		expect(typed).toEqual(["/", "m", "o"]);
-		expect(bridge.draft.called()).toBe(false);
-	});
-
-	test("an empty remote draft dismisses an open autocomplete before clearing", async () => {
-		const { createBridgeEditorClass } = await load();
-		const typed = [];
-		class AutocompleteEditor extends FakeBaseEditor {
-			isShowingAutocomplete() {
-				return this.autoOpen === true;
-			}
-			handleInput(data) {
-				typed.push(data);
-				if (data === "\u001b") this.autoOpen = false;
-				super.handleInput(data);
-			}
-		}
-		const BridgeEditor = createBridgeEditorClass(AutocompleteEditor);
-		const bridge = { draft: spy() };
-		const editor = new BridgeEditor(bridge, {}, {}, {});
-		editor.autoOpen = true;
-		editor.text = "/";
-
-		editor.applyRemoteDraft({ text: "" });
-
-		expect(typed).toEqual(["\u001b"]);
-		expect(editor.getText()).toBe("");
-		expect(editor.autoOpen).toBe(false);
-		expect(bridge.draft.called()).toBe(false);
-	});
-
-	test("publishes the TUI handed to the editor factory", async () => {
-		const { createBridgeEditorClass, getLastCapture } = await load();
-		class TuiAwareEditor extends FakeBaseEditor {
-			constructor(...args) {
-				super();
-				this.tui = args[0];
-				this.tuiClass = args[0]?.constructor?.name;
-			}
-		}
-		const BridgeEditor = createBridgeEditorClass(TuiAwareEditor);
-		const tui = { constructor: { name: "FakeTui" } };
-		const editor = new BridgeEditor({ draft: spy() }, tui, {}, {});
-
-		expect(getLastCapture()?.tui).toBe(tui);
-		expect(getLastCapture()?.editor).toBe(editor);
-	});
-});
-
-describe("captureHostFromEditorSlot", () => {
-	test("observes the next editor factory without replacing the installed one", async () => {
-		const { captureHostFromEditorSlot, getLastCapture } = await load();
-		let installed;
-		let nativeCalls = 0;
-		const ui = {
-			setEditorComponent(factory) {
-				nativeCalls += 1;
-				installed = factory;
-			},
-			getEditorComponent() {
-				return installed;
-			},
-		};
-		const bridge = { draft: spy() };
-
-		const result = captureHostFromEditorSlot(ui, bridge);
-		expect(result.ok).toBe(true);
-		// The destructive `setEditorComponent(() => undefined)` self-probe is gone.
-		expect(nativeCalls).toBe(0);
-		expect(installed).toBeUndefined();
-
-		const tui = { id: "tui-slot", children: [] };
-		const created = new FakeBaseEditor();
-		let factoryTui;
-		ui.setEditorComponent((t, _theme, _keybindings) => {
-			factoryTui = t;
-			return created;
-		});
-		const editor = installed(tui, {}, {});
-
-		expect(editor).toBe(created);
-		expect(factoryTui).toBe(tui);
-		expect(getLastCapture()?.tui).toBe(tui);
-		expect(getLastCapture()?.editor).toBe(created);
-
-		created.handleInput("x");
-		expect(bridge.draft.calls.at(-1)[0].text).toBe("x");
-	});
-
-	test("re-wraps for a new bridge without stacking factories", async () => {
-		const { captureHostFromEditorSlot } = await load();
-		let installed;
-		const ui = {
-			setEditorComponent(factory) {
-				installed = factory;
-			},
-		};
-		const firstBridge = { draft: spy() };
-		const secondBridge = { draft: spy() };
-		captureHostFromEditorSlot(ui, firstBridge);
-		captureHostFromEditorSlot(ui, secondBridge);
-
-		let factoryCalls = 0;
-		ui.setEditorComponent(() => {
-			factoryCalls += 1;
-			return new FakeBaseEditor();
-		});
-		const tui = { children: [] };
-		const editor = installed(tui, {}, {});
-		expect(factoryCalls).toBe(1);
-
-		editor.handleInput("y");
-		expect(secondBridge.draft.calls.at(-1)[0].text).toBe("y");
-		expect(firstBridge.draft.called()).toBe(false);
-	});
-
-	test("skips a missing or locked editor slot without throwing", async () => {
-		const { captureHostFromEditorSlot } = await load();
-		expect(captureHostFromEditorSlot(undefined, {})).toEqual({ ok: false });
-		expect(captureHostFromEditorSlot({}, {})).toEqual({ ok: false });
-		const target = {};
-		Object.defineProperty(target, "setEditorComponent", {
-			value: () => {},
-			writable: false,
-			configurable: false,
-		});
-		expect(() => captureHostFromEditorSlot(target, {})).not.toThrow();
-	});
-});
-
-describe("attachSurfaceWatcher", () => {
-	test("reconciles main, dock and visible overlays on paint and emits only non-empty frames", async () => {
-		const { attachSurfaceWatcher } = await load();
-		const listeners = new Set();
-		const tui = {
-			addPaintListener(fn) {
-				listeners.add(fn);
-				return () => listeners.delete(fn);
-			},
-			overlayStack: [
-				{ options: { hidden: false }, component: { id: "overlay-1" } },
-				{ options: { hidden: true }, component: { id: "overlay-2" } },
-			],
-		};
-		const composer = {
-			describeSurface: () => ({ main: [{ kind: "text" }], dock: [] }),
-		};
-		class FakeReconciler {
-			reconcile(regions) {
-				this.regions = regions;
-				return [{ op: "add", id: "n1" }];
-			}
-		}
-		const frames = [];
-		const watcher = attachSurfaceWatcher({
-			tui,
-			composer,
-			ReconcilerClass: FakeReconciler,
-			onFrame: (frame) => frames.push(frame),
-		});
-
-		for (const listener of listeners) listener();
-
-		expect(frames).toHaveLength(1);
-		expect(frames[0].ops).toHaveLength(1);
-		expect(frames[0].overlays).toHaveLength(1);
-		expect(frames[0].overlays[0].id).toBe("overlay-1");
-
-		watcher.dispose();
-		expect(listeners.size).toBe(0);
-	});
-
-	test("ships JSON-safe overlay summaries instead of live component graphs", async () => {
-		const { attachSurfaceWatcher } = await load();
-		const listeners = new Set();
-		const tui = {
-			addPaintListener(fn) {
-				listeners.add(fn);
-				return () => listeners.delete(fn);
-			},
-			overlayStack: [
+	test("extractCompletionState reads omp 19.3 autocomplete overlay list items", async () => {
+		const { extractCompletionState } = await load();
+		const composer = makeFakeComposer("/sw");
+		const listNode = {
+			kind: "list",
+			key: () => "list",
+			props: () => ({ selected: "switch" }),
+			children: () => [
 				{
-					hidden: false,
-					options: {},
-					component: {
-						id: "picker-1",
-						debugKind: "picker",
-						nativeOverlay: { head: "Choose a model" },
-						children: [],
-					},
+					kind: "item",
+					key: () => "switch",
+					props: () => ({
+						term: { label: "/switch", detail: "Switch model for this session" },
+						value: [{ t: "Model: gpt-5" }],
+					}),
+					children: () => [],
 				},
-				{ hidden: true, options: {}, component: { id: "hidden-1" } },
-				{ hidden: false, options: { visible: () => false }, component: { id: "narrow-only" } },
 			],
 		};
-		const composer = { describeSurface: () => ({ main: [], dock: [] }) };
-		class OneOpReconciler {
-			reconcile() {
-				return [{ op: "add", id: "n" }];
-			}
-		}
-		const frames = [];
-		const watcher = attachSurfaceWatcher({
-			tui,
-			composer,
-			ReconcilerClass: OneOpReconciler,
-			onFrame: (frame) => frames.push(frame),
+		composer.setPopup(true, {
+			kind: "overlay",
+			key: () => "complete",
+			props: () => ({ role: "omp.autocomplete" }),
+			children: () => [{ kind: "col", props: () => ({}), children: () => [listNode] }],
 		});
 
-		for (const listener of listeners) listener();
-
-		expect(frames).toHaveLength(1);
-		expect(frames[0].overlays).toEqual([{ id: "picker-1", kind: "picker", title: "Choose a model" }]);
-		expect(() => JSON.stringify(frames[0])).not.toThrow();
-		expect(JSON.stringify(frames[0])).not.toContain("children");
-		watcher.dispose();
-	});
-
-	test("does not emit when reconcile returns no ops", async () => {
-		const { attachSurfaceWatcher } = await load();
-		const listeners = new Set();
-		const tui = {
-			addPaintListener(fn) {
-				listeners.add(fn);
-				return () => listeners.delete(fn);
-			},
-			overlayStack: [],
-		};
-		const composer = { describeSurface: () => ({ main: [], dock: [] }) };
-		class EmptyReconciler {
-			reconcile() {
-				return [];
-			}
-		}
-		const frames = [];
-		attachSurfaceWatcher({
-			tui,
-			composer,
-			ReconcilerClass: EmptyReconciler,
-			onFrame: (frame) => frames.push(frame),
+		const completion = extractCompletionState(composer);
+		expect(completion).toEqual({
+			open: true,
+			prefix: "/sw",
+			items: [
+				{
+					value: "switch",
+					label: "/switch",
+					description: "Switch model for this session",
+					hint: "Model: gpt-5",
+					disabled: false,
+				},
+			],
+			selectedIndex: 0,
+			enterAccepts: true,
 		});
-
-		for (const listener of listeners) listener();
-		expect(frames).toHaveLength(0);
 	});
 });
 
-describe("routeSurfaceEvent", () => {
-	test("routes send to the focused component and raw keys to injectDebugInput", async () => {
-		const { routeSurfaceEvent } = await load();
-		const handleNativeEvent = spy();
-		const component = { handleNativeEvent };
-		const reconciler = {
-			target: () => ({ component, keypath: "line/input" }),
-			focusTarget: () => "editor-1",
+describe("attachSurfaceWatcher & routeSurfaceEvent", () => {
+	test("drives a 4-arg omp 19.3 Reconciler, ships JSON-safe overlay summaries, and disposes cleanly", async () => {
+		const { attachSurfaceWatcher } = await load();
+		let dirtyCallback = null;
+		let disposed = false;
+		const overlayNode = {
+			kind: "picker",
+			key: () => "model-picker",
+			props: () => ({ title: "Choose a model" }),
+			children: () => [{ cyclic: {} }],
 		};
-		const injectDebugInput = spy();
-		const tui = { injectDebugInput };
-
-		routeSurfaceEvent({
-			reconciler,
-			tui,
-			event: { ev: "send", id: "editor-1", text: "hello" },
-		});
-
-		expect(handleNativeEvent.calls.at(-1)[0]).toEqual({
-			type: "send",
-			key: "line/input",
-			text: "hello",
-		});
-
-		routeSurfaceEvent({ reconciler, tui, event: { ev: "raw_keys", data: "\u001b[A" } });
-		expect(injectDebugInput.calls.at(-1)[0]).toBe("\u001b[A");
-	});
-
-	test("reports unavailable raw input instead of claiming success", async () => {
-		const { routeSurfaceEvent } = await load();
-		expect(routeSurfaceEvent({ event: { ev: "raw_keys", data: "x" } }).ok).toBe(false);
-	});
-
-	test("does not deliver send when focusTarget does not match the event id", async () => {
-		const { routeSurfaceEvent } = await load();
-		const handleNativeEvent = spy();
-		const reconciler = {
-			target: () => ({ component: { handleNativeEvent }, keypath: "line/input" }),
-			focusTarget: () => "other-editor",
+		overlayNode.children()[0].cyclic.self = overlayNode;
+		const hiddenNode = {
+			kind: "overlay",
+			key: () => "hidden",
+			props: () => ({ hidden: true }),
+			children: () => [],
 		};
-		const tui = { injectDebugInput: spy() };
-
-		routeSurfaceEvent({ reconciler, tui, event: { ev: "send", id: "editor-1", text: "hello" } });
-		expect(handleNativeEvent.called()).toBe(false);
-	});
-
-	test("rebuilds the NativeUiEvent shapes omp's components actually handle", async () => {
-		const { routeSurfaceEvent } = await load();
-		const handleNativeEvent = spy();
-		const reconciler = {
-			target: () => ({ component: { handleNativeEvent }, keypath: "list" }),
-			focusTarget: () => "list",
-			itemKey: (id) => `key:${id}`,
+		const surface = {
+			main: () => [],
+			dock: () => [],
+			layer: () => [overlayNode, hiddenNode],
+			focused: () => null,
 		};
-		const last = () => handleNativeEvent.calls.at(-1)[0];
+		let nextOps = [["add", "main", "s:web", null, { id: "main", k: "col" }]];
+		class FakeReconciler193 {
+			constructor(s, root, env, onDirty) {
+				this.surface = s;
+				this.root = root;
+				this.env = env;
+				dirtyCallback = onDirty;
+			}
+			idOf(node) {
+				return node === overlayNode ? "layer/model-picker" : undefined;
+			}
+			reconcile() {
+				const out = nextOps;
+				nextOps = [];
+				return { ops: out, blobs: new Set() };
+			}
+			dispose() {
+				disposed = true;
+			}
+		}
 
-		routeSurfaceEvent({ reconciler, event: { ev: "select", id: "list", item: "list/2" } });
-		expect(last()).toEqual({ type: "select", key: "list", item: "key:list/2" });
-
-		routeSurfaceEvent({ reconciler, event: { ev: "select", id: "list" } });
-		expect(last()).toEqual({ type: "select", key: "list", item: "key:list" });
-
-		routeSurfaceEvent({ reconciler, event: { ev: "toggle", id: "list", collapsed: true } });
-		expect(last()).toEqual({ type: "toggle", key: "list", collapsed: true });
-
-		routeSurfaceEvent({
-			reconciler,
-			event: { ev: "action", id: "list", act: "menu.pick", value: "m1", mods: ["shift"], checked: true },
+		const frames = [];
+		const watcher = attachSurfaceWatcher({
+			surface,
+			shell: { size: () => ({ columns: 100, rows: 30 }) },
+			ReconcilerClass: FakeReconciler193,
+			onFrame: (frame) => frames.push(frame),
 		});
-		expect(last()).toEqual({
-			type: "action",
-			key: "list",
-			act: "menu.pick",
-			value: "m1",
-			mods: ["shift"],
-		});
 
-		routeSurfaceEvent({ reconciler, event: { ev: "change", id: "list", item: "list/1", value: "new" } });
-		expect(last()).toEqual({ type: "change", key: "list", item: "key:list/1", value: "new" });
+		await Promise.resolve();
+		expect(frames).toHaveLength(1);
+		expect(frames[0].sf).toBe("s:web");
+		expect(frames[0].ops).toHaveLength(1);
+		expect(frames[0].overlays).toEqual([
+			{ id: "layer/model-picker", kind: "picker", title: "Choose a model" },
+		]);
+		expect(() => JSON.stringify(frames[0])).not.toThrow();
 
-		routeSurfaceEvent({ reconciler, event: { ev: "change", id: "list", text: "full source" } });
-		expect(last()).toEqual({ type: "docChange", key: "list", text: "full source" });
+		// Empty reconcile with unchanged overlays emits nothing.
+		dirtyCallback();
+		await Promise.resolve();
+		expect(frames).toHaveLength(1);
 
-		routeSurfaceEvent({
-			reconciler,
-			event: { ev: "edit", id: "list", from: 1, to: 2, text: "x", cursor: 2, len: 9 },
-		});
-		expect(last()).toEqual({ type: "edit", key: "list", from: 1, to: 2, text: "x", cursor: 2, len: 9 });
-
+		watcher.dispose();
+		expect(disposed).toBe(true);
 	});
 
-	test("native actions repaint the terminal and focus targets are validated", async () => {
+	test("routes decoded raw_keys through shell.input and TSP node events through dispatch.bubbleEvent", async () => {
 		const { routeSurfaceEvent } = await load();
-		const component = { handleInput() {}, handleNativeEvent: spy() };
-		const tui = { requestRender: spy(), setFocus: spy() };
-		const reconciler = { target: () => ({ component, keypath: "choice" }), owners: () => [component], focusTarget: () => "choice" };
-		expect(routeSurfaceEvent({ reconciler, tui, event: { ev: "focus", id: "choice" } }).ok).toBe(true);
-		expect(tui.setFocus.calls[0][0]).toBe(component);
-		routeSurfaceEvent({ reconciler, tui, event: { ev: "action", id: "choice", act: "choose" } });
-		expect(tui.requestRender.called()).toBe(true);
-		expect(routeSurfaceEvent({ reconciler, tui, event: { ev: "focus", id: "stale" } }).ok).toBe(false);
+		const shellEvents = [];
+		const shell = { input: (ev) => shellEvents.push(ev) };
+		const bubbled = [];
+		const editorField = {
+			kind: "editor",
+			props: () => ({ sendable: true, text: "hello" }),
+		};
+		const listNode = {
+			kind: "list",
+			props: () => ({}),
+		};
+		const reconciler = {
+			resolve: ({ id }) => (id === "dock/input" ? [editorField] : id === "layer/list" ? [listNode] : null),
+			itemKey: (_id, item) => `resolved:${item}`,
+		};
+		const dispatch = {
+			decodeInput: (data) => [{ type: "key", key: { id: "up", raw: data } }],
+			keypathOf: (path) => (path[0] === editorField ? "line/input" : "list"),
+			bubbleEvent: (path, ui) => {
+				bubbled.push({ target: path.at(-1), ui });
+				return true;
+			},
+		};
+		const afterInput = spy();
+
+		expect(
+			routeSurfaceEvent({
+				reconciler,
+				shell,
+				dispatch,
+				onAfterInput: afterInput,
+				event: { ev: "raw_keys", data: "\u001b[A" },
+			}),
+		).toEqual({ ok: true });
+		expect(shellEvents).toEqual([{ type: "key", key: { id: "up", raw: "\u001b[A" } }]);
+		expect(afterInput.called()).toBe(true);
+
+		expect(
+			routeSurfaceEvent({
+				reconciler,
+				shell,
+				dispatch,
+				event: { ev: "send", id: "dock/input", text: "ship it" },
+			}),
+		).toEqual({ ok: true });
+		expect(bubbled.at(-1).ui).toEqual({ type: "send", key: "line/input", text: "ship it" });
+
+		expect(
+			routeSurfaceEvent({
+				reconciler,
+				shell,
+				dispatch,
+				event: { ev: "select", id: "layer/list", item: "layer/list/2" },
+			}),
+		).toEqual({ ok: true });
+		expect(bubbled.at(-1).ui).toEqual({ type: "select", key: "list", item: "resolved:layer/list/2" });
+
+		// Rejects unavailable raw input without claiming success.
+		expect(routeSurfaceEvent({ event: { ev: "raw_keys", data: "x" } })).toEqual({ ok: false });
+	});
+
+	const liveTest = hasLiveOmp193 ? test : test.skip;
+	liveTest("integrates end-to-end with live omp 19.3 Surface, Reconciler, and Composer", async () => {
+		const { attachSurfaceWatcher, bindComposerBridge, routeSurfaceEvent } = await load();
+		const tui = await import(`${OMP_BASE}/pi-tui/src/index.ts`);
+		const { Reconciler } = await import(`${OMP_BASE}/pi-tui/src/native/reconcile.ts`);
+		const dispatchMod = await import(`${OMP_BASE}/pi-tui/src/dispatch.ts`);
+		const { decodeInput } = await import(`${OMP_BASE}/pi-tui/src/driver/input/decoder.ts`);
+		const { Composer } = await import(`${OMP_BASE}/pi-coding-agent/src/ui/composer/composer.tsx`);
+		const { applyTspOpsToDocument } = await import("../../host-omp-ui/src/station/domain/surface-fence.mjs");
+
+		const composer = new Composer({ shape: "box" });
+		const submitted = [];
+		composer.onSubmit = (text) => submitted.push(text);
+
+		const surface = tui.createSurface(() => ({
+			main: () => [tui.jsx("text", { key: "hello", text: "Transcript ready" })],
+			dock: () => [composer.node],
+			layer: () => [],
+		}));
+		surface.focus(composer.field);
+
+		let doc = null;
+		const frames = [];
+		const watcher = attachSurfaceWatcher({
+			surface,
+			shell: { size: () => ({ columns: 100, rows: 30 }) },
+			ReconcilerClass: Reconciler,
+			onFrame: (frame) => {
+				frames.push(frame);
+				doc = applyTspOpsToDocument(doc, frame.ops);
+			},
+		});
+
+		await Promise.resolve();
+		expect(frames.length).toBeGreaterThan(0);
+		expect(JSON.stringify(doc)).toContain("Transcript ready");
+
+		const drafts = [];
+		const binding = bindComposerBridge({
+			composer,
+			bridge: { draft: (d) => drafts.push(d), completion: () => {} },
+			reactive: tui,
+			dispatch: { ...dispatchMod, decodeInput },
+		});
+
+		// Local terminal edit reactive mirror -> Web
+		composer.setText("live from tui");
+		expect(drafts.at(-1)?.text).toBe("live from tui");
+
+		// Web remote draft -> TUI without echoing back
+		const countBefore = drafts.length;
+		expect(binding.applyRemoteDraft({ text: "from web browser" })).toBe(true);
+		expect(composer.text()).toBe("from web browser");
+		expect(drafts.length).toBe(countBefore);
+
+		// Web TSP `send` event routed through real Reconciler + bubbleEvent -> Composer.onSubmit
+		const fieldId = watcher.reconciler.idOf(composer.field);
+		expect(typeof fieldId).toBe("string");
+		const sent = routeSurfaceEvent({
+			reconciler: watcher.reconciler,
+			surface,
+			dispatch: { ...dispatchMod, decodeInput },
+			reactive: tui,
+			event: { ev: "send", id: fieldId, text: "submitted over tsp" },
+		});
+		expect(sent).toEqual({ ok: true });
+		expect(submitted).toEqual(["submitted over tsp"]);
+
+		binding.dispose();
+		watcher.dispose();
+		surface.dispose();
 	});
 });

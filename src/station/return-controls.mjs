@@ -16,14 +16,13 @@ import {
 } from "../scope/ledger-brackets.mjs";
 import { setRecordFields } from "../scope/record-mutation.mjs";
 import { publicScopeId } from "../scope/scope-id.mjs";
-import { toolCalls } from "../transcript/messages.mjs";
 import { errorResult, textResult } from "../tools/results.mjs";
 import { loadDoc, render } from "../prompts/index.mjs";
 import { refusal } from "./errors.mjs";
 import { decideReady, decideReturn } from "./domain/fork-join.mjs";
 import { decideScopeReturn, formatGenerationReport } from "./domain/handoff.mjs";
 import { parseArgs } from "./messages.mjs";
-import { childRecordStart, frameOf, identityOf, ledgerOf } from "./fork-reads.mjs";
+import { childRecordStart, identityOf, ledgerOf } from "./fork-reads.mjs";
 
 const E = loadDoc("errors");
 
@@ -63,14 +62,6 @@ export function handleReturnCall(station, call, options = {}) {
   const receiverId = !isRoot && record ? liveReceiverOf(ledger, record.ownerId ?? "") : "";
   const unreceived = isRoot && ledger ? unreceivedChildren(ledger, "root").length : 0;
 
-  // Reject any mixed batch that pairs `scope_return` with other tool calls in
-  // the same assistant message, so sibling tools cannot race loop termination
-  // or a rewind boundary.
-  const carrying = options.currentMessage ?? null;
-  const callsInBeat = carrying ? toolCalls(carrying) : [];
-  const mixedToolCalls =
-    callsInBeat.length > 1 &&
-    callsInBeat.some((entry) => entry.id !== frameOf(call));
 
   // Root rewinds require a real host session/manager capable of persisting the
   // compaction boundary. If the host explicitly reports `canRewindRoot(ctx) === false`,
@@ -90,7 +81,6 @@ export function handleReturnCall(station, call, options = {}) {
     unreceived,
     relay: station.state?.relay ?? null,
     canRewindRoot,
-    mixedToolCalls,
     args,
     callId: typeof call?.id === "string" ? call.id : "",
   });

@@ -8,7 +8,8 @@
  * shared state of their own.
  */
 
-import { errorResult } from "./results.mjs";
+import { errorResult, textResult } from "./results.mjs";
+import { isSoftAbort } from "./beat.mjs";
 import { admitJoin, levelKeyOf, ownerIdOf } from "../station/fork-reads.mjs";
 import { loadDoc } from "../prompts/index.mjs";
 import { notifyWaiters } from "../scope/fork-registry.mjs";
@@ -76,6 +77,14 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 				station.resumeBranchClock?.();
 			}
 		})();
+		if (!waited.ok && waited.code === "JOIN_INTERRUPTED" && isSoftAbort(signal?.reason)) {
+			// A queued user message short-circuits the join: no error, no receipt,
+			// the remaining join steps are skipped and the forked scopes keep running.
+			return textResult(
+				"scope_join short-circuited: a user message arrived. The forked scopes keep running; join again later.",
+				{ code: "JOIN_SHORT_CIRCUITED", shortCircuited: true },
+			);
+		}
 		if (!waited.ok) {
 			return errorResult(waited.code, waited.reason, {
 				blocked: waited.blocked ?? [],

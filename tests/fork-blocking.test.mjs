@@ -124,6 +124,25 @@ describe("scope_join as a ticket", () => {
   });
 });
 
+describe("scope_join soft interrupt", () => {
+  test("a user message short-circuits the join without consuming the child", async () => {
+    const wiring = createForkWiring();
+    const ledger = ledgerFor(wiring);
+    const station = stationOf(wiring.registry, ledger);
+    opened(ledger, "j3");
+
+    const controller = new AbortController();
+    const pending = joinTicket(station, "call-j3", {}, {}, controller.signal);
+    await tick();
+    controller.abort(Symbol.for("pi-agent-core.tool-interrupt"));
+
+    const result = await pending;
+    expect(result.isError).toBeUndefined();
+    expect(result.details.code).toBe("JOIN_SHORT_CIRCUITED");
+    expect(ledger.forks.j3.status).toBe("running");
+  });
+});
+
 describe("scope_return as a ticket", () => {
   test("answers accepted in the same beat it seals the record", async () => {
     const wiring = createForkWiring();

@@ -454,7 +454,7 @@ export function deriveBranchConfig(options = {}) {
 		artifactsDir !== null && isNonEmptyString(localSessionId)
 			? {
 					getArtifactsDir: () => manager.getArtifactsDir(),
-					getSessionId: () => manager.getSessionId(),
+					getSessionId: () => localSessionId,
 				}
 			: undefined;
 	if (!localProtocolOptions) limitations.push(limitation(BRANCH_SESSION_LIMITS.LOCAL_PROTOCOL_DEFAULT));

@@ -309,16 +309,36 @@ export function wireHooks(pi, engine) {
 	} catch (error) {
 		record("hooks", error, { missing: ["mode_changed"], optional: true });
 	}
-	pi.on("session_switch", (event, ctx) => {
+	const handleSessionTransition = (event, ctx, { alwaysReset = false } = {}) => {
 		const session = dispatchSession(ctx);
 		releaseScopeReturnDrain(session);
 		releaseScopeReturnRunHold(session);
-  		const result = stationOf(ctx).onSessionSwitch(event, ctx);
-  		// A switch replaces the session's preparation binding.
-  		if (session) boundSessions.delete(session);
-  		bindSession(ctx);
-  		return result;
-	});
+		const reason = event?.reason ?? event?.handoffReason;
+		const isHandoff = !alwaysReset && (reason === "handoff" || event?.handoff === true);
+		if (!isHandoff) {
+			engine.resetSession?.(ctx);
+		}
+		const result = stationOf(ctx).onSessionSwitch(event, ctx);
+		// A switch replaces the session's preparation binding.
+		if (session) boundSessions.delete(session);
+		bindSession(ctx);
+		return result;
+	};
+	pi.on("session_switch", (event, ctx) => handleSessionTransition(event, ctx));
+	try {
+		pi.on("session_branch", (event, ctx) =>
+			handleSessionTransition(event, ctx, { alwaysReset: true }),
+		);
+	} catch (error) {
+		record("hooks", error, { missing: ["session_branch"], optional: true });
+	}
+	try {
+		pi.on("session_clear", (event, ctx) =>
+			handleSessionTransition(event, ctx, { alwaysReset: true }),
+		);
+	} catch (error) {
+		record("hooks", error, { missing: ["session_clear"], optional: true });
+	}
 	pi.on("session_compact", (_event, ctx) => {
 		const session = dispatchSession(ctx);
 		releaseScopeReturnDrain(session);

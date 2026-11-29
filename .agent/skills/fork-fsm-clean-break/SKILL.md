@@ -51,6 +51,8 @@ One receipt render, one number. `childReceiptText(spec)` emits the whole text â€
 - `priceFor(item)` returns `{ fresh: childReceiptText(specOf(item)).length }`.
 - `spec.receipt` is `childReceiptText(specOf(item))`, the same string.
 - The identity line is rendered inside `childReceiptText` from `(item.profession ?? fork.profession ?? "").trim()`, then `length + 1` when non-empty, else `0`. There is no `withProfession` splice and no separate `identityCharsOf`.
+- The receipt also embeds the `fork.subscope-probe` section (the inherited-probe disambiguation line) ahead of `fork.subscope-routing`; because price and send share this one render, the line is priced exactly once and cannot drift between what admission measured and what the child receives.
+- `profession` normalization is optimistic: the string is trimmed and accepted with or without the `You are ` prefix â€” the strong prefix requirement lives in the model-facing docs (`resources/prompts/tools/fork-join.md`), not in `validateFork`, so a non-empty `fsm` is the only hard identity gate.
 
 A value priced from a different record than the one that gets sent is a defect, not an approximation. The checkpoint-era three-tier table (`fresh` / `revive` / `generation`) and its `pricedChars[i]` record are retired: `forkReceiptPath` returns `fresh` only, and the send path has no second render.
 

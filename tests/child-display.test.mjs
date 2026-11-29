@@ -1,11 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
 	ACTIVE_TOOLS_WIDGET_KEY,
 	CHILD_ACTIVITY_TYPE,
 	bindScopeView,
 	captureTranscriptSubscriptions,
 	childDisplayFor,
-	registerToolCardComponent,
 	renderChildActivity,
 } from "../host-omp/src/host/child-display.mjs";
 import { createBracketLedger, markReady, registerFork } from "../src/scope/ledger-brackets.mjs";
@@ -25,15 +24,36 @@ function answer(text) {
 	return { type: "message_end", message: { role: "assistant", content: [{ type: "text", text }] } };
 }
 
+function fakeTui() {
+	return {
+		signal(initial) {
+			let value = initial;
+			const accessor = () => value;
+			accessor.set = (next) => { value = next; };
+			accessor.peek = () => value;
+			return accessor;
+		},
+		jsx(kind, props = {}) {
+			return {
+				kind,
+				key: () => props.key,
+				props: () => props,
+				children: () => props.children ?? [],
+			};
+		},
+	};
+}
+
 function uiHost() {
 	const widgets = new Map();
 	let renders = 0;
-	const tui = {
+	const tuiHost = {
 		requestRender() { renders += 1; },
-		requestComponentRender() { renders += 1; },
-		resetDisplay() {},
+		size: () => ({ columns: 80, rows: 24 }),
+		suspend: (run) => run(),
 	};
 	const theme = { fg: (_color, text) => text };
+	const tui = fakeTui();
 	return {
 		widgets,
 		tui,
@@ -41,80 +61,51 @@ function uiHost() {
 		get renders() { return renders; },
 		ui: {
 			setWidget(key, content, options) {
-				const previous = widgets.get(key);
-				previous?.component?.dispose?.();
 				if (content === undefined) {
 					widgets.delete(key);
 					return;
 				}
-				const component = typeof content === "function" ? content(tui, theme) : null;
-				widgets.set(key, { content, options, component });
+				const output = typeof content === "function" ? content(tuiHost, theme) : content;
+				widgets.set(key, { content, options, output });
 			},
 			setWorkingMessage() {},
 		},
-		renderActive(width = 80) {
+		activeTree() {
 			const entry = widgets.get(ACTIVE_TOOLS_WIDGET_KEY);
-			return entry?.component ? entry.component.render(width) : [];
+			if (!entry) return null;
+			return typeof entry.output === "function" ? entry.output() : entry.output;
 		},
 	};
 }
 
-class FakeToolCard {
-	static instances = [];
-	constructor(toolName, args, _options, _def, ui, _cwd, toolCallId) {
-		this.toolName = toolName;
-		this.args = args;
-		this.ui = ui;
-		this.toolCallId = toolCallId;
-		this.allocations = [];
-		this.updates = [];
-		this.sealed = false;
-		this.disposed = false;
-		FakeToolCard.instances.push(this);
-	}
-	setArgsComplete() {}
-	setExecutionStarted() {}
-	setTranscriptAllocation(rows, frame) { this.allocations.push({ rows, frame }); }
-	updateResult(result, isPartial) {
-		this.updates.push({ result, isPartial });
-		this.ui.requestRender();
-	}
-	render(width) {
-		const detail = this.updates.at(-1)?.result?.content?.[0]?.text ?? "running";
-		const line = `⠋ ${this.toolName} · ${detail}`;
-		return [line.slice(0, width)];
-	}
-	seal() { this.sealed = true; }
-	dispose() { this.disposed = true; }
-}
-
-afterEach(() => {
-	registerToolCardComponent(null);
-	FakeToolCard.instances.length = 0;
-});
-
-test("an active tool tray requests render on its own clock and stops after disposal", async () => {
+test("an active tool tray mounts reactive pi-tui tool nodes and unmounts cleanly on completion", () => {
 	const root = new Session();
 	const child = new Session();
 	const host = uiHost();
-	const display = childDisplayFor(root, host.ui);
+	const display = childDisplayFor(root, host.ui, { tui: host.tui });
 	display.attach("Ls", child);
-	child.emit({ type: "tool_execution_start", toolCallId: "bash-1", toolName: "bash", args: { command: "ls" } });
-	const before = host.renders;
-	await Bun.sleep(300);
-	expect(host.renders).toBeGreaterThan(before);
-	const running = host.renders;
+
+	child.emit({ type: "tool_execution_start", toolCallId: "bash-1", toolName: "bash", args: { command: "ls -la" } });
+	expect(host.widgets.has(ACTIVE_TOOLS_WIDGET_KEY)).toBe(true);
+	const tree = host.activeTree();
+	expect(tree.kind).toBe("col");
+	expect(tree.children()).toHaveLength(1);
+	const row = tree.children()[0];
+	expect(row.kind).toBe("row");
+	expect(row.children()[0].props().spans).toEqual([{ s: "muted", t: "Ls" }]);
+	expect(row.children()[1].kind).toBe("tool");
+	expect(row.children()[1].props()).toMatchObject({
+		frame: "inline",
+		status: "running",
+		title: "bash",
+		target: "ls -la",
+	});
+
 	child.emit({ type: "tool_execution_end", toolCallId: "bash-1", toolName: "bash", result: { content: [] }, isError: false });
-	await Bun.sleep(300);
-	expect(host.renders).toBe(running);
-	child.emit({ type: "tool_execution_start", toolCallId: "bash-2", toolName: "bash", args: { command: "pwd" } });
-	await Bun.sleep(300);
-	expect(host.renders).toBeGreaterThan(running);
-	child.emit({ type: "tool_execution_end", toolCallId: "bash-2", toolName: "bash", result: { content: [] }, isError: false });
+	expect(host.widgets.has(ACTIVE_TOOLS_WIDGET_KEY)).toBe(false);
 });
 
 test("unsettled root and child tools stay in the one-row active area and never leave open transcript cards", () => {
-	registerToolCardComponent(FakeToolCard);
 	const root = new Session();
 	const child = new Session();
 	const grandchild = new Session();
@@ -122,7 +113,7 @@ test("unsettled root and child tools stay in the one-row active area and never l
 	const seen = [];
 	root.subscribe((event) => seen.push(event));
 
-	const display = childDisplayFor(root, host.ui);
+	const display = childDisplayFor(root, host.ui, { tui: host.tui });
 	const detachChild = display.attach("Oh My Pie", child);
 	const detachGrand = display.attach("Sub Sub Scope", grandchild);
 
@@ -145,14 +136,24 @@ test("unsettled root and child tools stay in the one-row active area and never l
 	expect(seen.some((event) => event.type.startsWith("tool_execution_"))).toBe(false);
 	expect(display.activeTools).toBe(3);
 
-	const initialRows = host.renderActive(80);
-	expect(initialRows).toEqual([
-		" ⠋ scope_join · running",
-		" Oh My Pie ⠋ bash · running",
-		" Sub Sub Scope ⠋ scope_return · running",
-	]);
-	expect(FakeToolCard.instances.every((card) => card.allocations.at(-1)?.rows === 1)).toBe(true);
-	expect(FakeToolCard.instances[0].allocations.at(-1).frame.now).toBeLessThan(1e12);
+	const initialItems = host.activeTree().children();
+	expect(initialItems).toHaveLength(3);
+	expect(initialItems[0].kind).toBe("tool");
+	expect(initialItems[0].props()).toMatchObject({ frame: "inline", status: "running", title: "scope_join" });
+	expect(initialItems[1].kind).toBe("row");
+	expect(initialItems[1].children()[0].props().spans).toEqual([{ s: "muted", t: "Oh My Pie" }]);
+	expect(initialItems[1].children()[1].props()).toMatchObject({
+		frame: "inline",
+		status: "running",
+		title: "bash",
+		target: "sleep 10",
+	});
+	expect(initialItems[2].children()[0].props().spans).toEqual([{ s: "muted", t: "Sub Sub Scope" }]);
+	expect(initialItems[2].children()[1].props()).toMatchObject({
+		frame: "inline",
+		status: "running",
+		title: "scope_return",
+	});
 
 	const rendersBefore = host.renders;
 	child.emit({
@@ -162,7 +163,7 @@ test("unsettled root and child tools stay in the one-row active area and never l
 		partialResult: { content: [{ type: "text", text: "step 2/5" }] },
 	});
 	expect(host.renders).toBeGreaterThan(rendersBefore);
-	expect(host.renderActive(80)[1]).toBe(" Oh My Pie ⠋ bash · step 2/5");
+	expect(host.activeTree().children()[1].children()[1].props().note).toBe("step 2/5");
 
 	grandchild.emit(answer("Grandchild done"));
 	child.emit({
@@ -174,9 +175,6 @@ test("unsettled root and child tools stay in the one-row active area and never l
 		isError: false,
 	});
 	expect(display.activeTools).toBe(2);
-	const bashCard = FakeToolCard.instances.find((card) => card.toolCallId === "bash-1");
-	expect(bashCard.sealed).toBe(true);
-	expect(bashCard.disposed).toBe(true);
 
 	const header = seen.find((event) => event.message?.customType === CHILD_ACTIVITY_TYPE);
 	expect(header.message.details.label).toBe("Sub Sub Scope");

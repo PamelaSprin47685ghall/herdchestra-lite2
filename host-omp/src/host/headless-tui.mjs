@@ -80,21 +80,38 @@ async function handleSwitchSessionModel(session, model, thinkingLevel, options, 
 
 export function createHeadlessTuiContext(session, options = {}) {
 	const outputs = [];
+	let draft = "";
+	const pendingImages = [];
+	const pendingImageLinks = [];
 
-	const editor = {
-		getText: () => "",
-		setText: () => {},
-		clear: () => {},
+	const composer = {
+		text: () => draft,
+		setText: (next) => {
+			draft = typeof next === "string" ? next : String(next ?? "");
+		},
+		clearDraft: () => {
+			draft = "";
+			pendingImages.length = 0;
+			pendingImageLinks.length = 0;
+		},
+		expandedText: () => draft,
+		setCollapsedText: (next) => {
+			draft = typeof next === "string" ? next : String(next ?? "");
+		},
+		addToHistory: () => {},
+		pendingImages,
+		pendingImageLinks,
 	};
 
 	const ctx = {
 		session,
+		viewSession: session,
 		sessionManager: session?.sessionManager,
 		settings: session?.settings,
 		modelRegistry:
 			options?.modelRegistry ?? session?.modelRegistry ?? options?.ctx?.modelRegistry,
 		model: session?.model ?? session?.agent?.state?.model ?? options?.model ?? null,
-		editor,
+		composer,
 		ui: {
 			requestRender: () => {},
 			notify: (message, type = "info") => recordOutput(outputs, type, message, options),

@@ -180,12 +180,33 @@ export async function spawnChildTicket(spec, ports) {
 					forkId: spec.forkId,
 					phase: "child-context",
 				});
+				if (prepared.code === "NO_IDENTITY") {
+					// A child without its fork identity would run as a root station
+					// for life. Fail fast with the reason instead.
+					failed = true;
+					reason =
+						prepared.error?.message ?? `child context preparation refused: ${prepared.code}`;
+					writeOutcome(frozenRecord("", true, reason, forkOf(ledger, spec.forkId)));
+					return finish();
+				}
 			} else if (prepared?.station) {
 				childStation = prepared.station;
 				childCtx = prepared.ctx ?? null;
 				// The station decides whether this child may rewind, from the branch
 				// it was created on. The ticket never writes that field.
 				childStation.adoptChildBranch(childStation.manager, hasOrigin);
+				// Seed the child's capability baseline from the most recent
+				// inherited probe, so its first receipt prints the
+				// `> delete api.<x>` transition instead of treating the upscope's
+				// tools as its own. An older receipt without capKeys still stops
+				// the scan: the newest probe is the only honest baseline.
+				const inherited = messagesOf(session);
+				for (let index = inherited.length - 1; index >= 0; index -= 1) {
+					const message = inherited[index];
+					if (message?.herdSkill !== true) continue;
+					if (Array.isArray(message.capKeys)) childStation.seedCapKeys?.(message.capKeys);
+					break;
+				}
 				if (typeof originEntryId === "string" && originEntryId !== "") {
 					updateRecordSnapshot(ledger, spec.forkId, {
 						safeSnapshotLeafId: originEntryId,

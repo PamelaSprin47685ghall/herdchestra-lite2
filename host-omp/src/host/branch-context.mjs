@@ -203,6 +203,15 @@ export function prepareChildContext(session, stationFor, options = {}) {
 			return failure("NO_IDENTITY", error);
 		}
 	}
+	// A child station that still owns no fork identity would run as a root for
+	// the rest of its life: root tools, no remaining clock, and a scope_return
+	// that can never resolve its bracket. Refuse the start instead.
+	if (station.forkOwnerId?.() === null) {
+		return failure(
+			"NO_IDENTITY",
+			new Error("Child station could not bind fork identity after refresh."),
+		);
+	}
 	try {
 		stopAfterScopeReturn(session.agent, session);
 		installContextPreparation(session, { station, ctx });

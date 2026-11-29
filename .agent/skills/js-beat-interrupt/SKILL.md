@@ -45,6 +45,13 @@ So `bash + bash = steer`, `bash + join = steer`, `join + join = interrupt`, `joi
 6. Script completed: script value, `details.beat.decision = "steer"`. Script killed by its cancelled park: `isError`, `details.code = "JS_STEERED"`.
 7. `finishJsCall` exactly once.
 
+## scope_return sequencing and the turn latch
+
+`scope_return` is a control op inside the beat like any other, with two extra guards:
+
+1. **In-flight guard.** Before `beginOp` on `scope_return`, `beat.hasInFlightOps()` (true while any op in `ops`, work or park, is not `done`) refuses the call: the script must `await` its in-flight calls first. The refusal throws before dispatch, sets neither `halted` nor the station latch, and never poisons a later retry after the in-flight calls settle.
+2. **Turn latch.** When a `scope_return` result carries `stopLoop: true`, `executeControl` sets the station-wide `terminatedTurn` latch synchronously, in the same sync dispatch. Every later `api.*` — in this beat and in every concurrent `js` beat of the same assistant message — throws before dispatch. Refusal ordering at the `api.*` entry: `beat.rejectIfClosed` first, then the terminated-turn/`halted` refusal, then the in-flight guard for `scope_return`. `halted` stays the per-beat copy of the same fact; the station latch is what makes the cutoff atomic across concurrent synchronous dispatches and multi-beat turns. Completed calls before the latch are never undone, even by a rewind.
+
 ## Result contract
 
 ```js
@@ -62,8 +69,8 @@ details.beat = {
 
 ## Files
 
-- `src/tools/beat.mjs` — pure state machine: classification, decision, op controllers, `closing` and `steerClosing`, `rejectIfClosed`.
-- `src/tools/js-ticket.mjs` — beat lifecycle; dispatch always receives `op.signal`, never the host signal.
+- `src/tools/beat.mjs` — pure state machine: classification, decision, op controllers, `closing` and `steerClosing`, `rejectIfClosed`, `hasInFlightOps`.
+- `src/tools/js-ticket.mjs` — beat lifecycle; dispatch always receives `op.signal`, never the host signal. The `scope_return` in-flight guard and the terminated-turn refusal live here, and the sandbox `state` binding is a live proxy refreshed from `station.liveState(ctx)` after each op.
 - `src/tools/tickets.mjs` — join park ids.
 - `src/scope/fork-registry.mjs` — observes the op signal at the park.
 - `src/station/station.mjs` (`shapeHost`) — forwards a grouped `session.abort` to the host agent and keeps the legacy flat `sessionFor` lookup as the fallback. Dropping the grouped form made every root interrupt a silent no-op.

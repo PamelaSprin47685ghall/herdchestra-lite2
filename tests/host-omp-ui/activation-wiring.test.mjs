@@ -1,15 +1,9 @@
 import { describe, test, expect } from "bun:test";
 
-// Red contract for host-omp-ui/src/main.mjs and host-omp-ui/src/activation/index.mjs.
-// Do not run Red. The module is expected to be implemented by the Green slice.
 const MAIN = "../../host-omp-ui/src/main.mjs";
 
 async function load() {
-	try {
-		return await import(MAIN);
-	} catch (error) {
-		throw new Error(`Red contract: ${MAIN} is not implemented yet (${error.message})`);
-	}
+	return import(MAIN);
 }
 
 function spy(impl = () => {}) {
@@ -23,13 +17,75 @@ function spy(impl = () => {}) {
 	return fn;
 }
 
-function makePi() {
+class FakeInteractiveMode {
+	#expanded = false;
+	constructor(composer, surface) {
+		this.composer = composer;
+		this.shell = {
+			surface,
+			size: () => ({ columns: 100, rows: 30 }),
+			input: () => {},
+		};
+	}
+	get toolOutputExpanded() {
+		return this.#expanded;
+	}
+	initHooksAndCustomTools() {
+		return Promise.resolve();
+	}
+	setWorkingMessage() {}
+}
+
+class FakeReconciler {
+	constructor(surface, root, env, onDirty) {
+		this.surface = surface;
+		this.root = root;
+		this.env = env;
+		this.onDirty = onDirty;
+	}
+	reconcile() {
+		return { ops: [], blobs: new Set() };
+	}
+	dispose() {}
+}
+
+function makeFakeComposer() {
+	let text = "";
+	const listeners = [];
+	return {
+		pendingImages: [],
+		pendingImageLinks: [],
+		text: () => text,
+		cursor: () => text.length,
+		completing: () => false,
+		chips: () => [],
+		setText(next) {
+			text = String(next ?? "");
+			for (const fn of listeners) fn();
+		},
+		addEditListener(fn) {
+			listeners.push(fn);
+			return () => {
+				const at = listeners.indexOf(fn);
+				if (at >= 0) listeners.splice(at, 1);
+			};
+		},
+		submit() {},
+		 listenerCount: () => listeners.length,
+	};
+}
+
+function makePi(overrides = {}) {
 	const renderers = [];
 	const commands = [];
 	const handlers = new Map();
 	const tools = [];
 	return {
-		pi: { Composer: class Composer {}, CustomEditor: class CustomEditor {} },
+		pi: {
+			InteractiveMode: FakeInteractiveMode,
+			Reconciler: FakeReconciler,
+			...(overrides.pi ?? {}),
+		},
 		registerMessageRenderer(name, fn) {
 			renderers.push({ name, fn });
 		},
@@ -56,7 +112,7 @@ function makePi() {
 	};
 }
 
-function makeUi() {
+function makeUi(liveMode = null) {
 	const original = {
 		select: async () => undefined,
 		confirm: async () => false,
@@ -70,12 +126,11 @@ function makeUi() {
 		setWidget: () => {},
 		setTitle: () => {},
 		setWorkingMessage: () => {},
+		getToolsExpanded: () => (liveMode ? liveMode.toolOutputExpanded : false),
 	};
 	return {
 		...original,
 		original,
-		getEditorComponent: () => undefined,
-		setEditorComponent: spy(),
 	};
 }
 
@@ -155,29 +210,18 @@ describe("activate factory", () => {
 });
 
 describe("session lifecycle", () => {
-	test("a newly captured editor is rebound to the current session bridge", async () => {
+	test("probes and binds the live InteractiveMode composer on session_start and unbinds on shutdown", async () => {
 		const pi = makePi();
-		const ctx = makeCtx();
+		const composer = makeFakeComposer();
+		const surface = { main: () => [], dock: () => [], layer: () => [], focused: () => null };
+		const liveMode = new FakeInteractiveMode(composer, surface);
+		const ui = makeUi(liveMode);
+		const ctx = makeCtx({ ui });
+
 		await activate(pi);
 		await pi.handlers.get("session_start")[0]({ type: "session_start" }, ctx);
-		const editor = { setBridge: spy() };
-		const composer = new pi.pi.Composer();
-		composer.ui = {};
-		composer.editor = editor;
-		composer.renderFrame();
-		expect(editor.setBridge.called()).toBe(true);
-		await pi.handlers.get("session_shutdown")[0]({ type: "session_shutdown" }, ctx);
-	});
-	test("starts the server, decorates ui, installs the editor, and subscribes to official events", async () => {
-		const pi = makePi();
-		const ui = makeUi();
-		const ctx = makeCtx({ ui });
-		await activate(pi);
 
-		const handler = pi.handlers.get("session_start")[0];
-		await Promise.resolve(handler({ type: "session_start" }, ctx));
-
-		expect(ui.setEditorComponent.called()).toBe(true);
+		expect(composer.listenerCount()).toBe(1);
 		expect(Object.getOwnPropertyDescriptor(ui, "formDialog").value).not.toBe(ui.original.formDialog);
 
 		for (const event of [
@@ -204,8 +248,8 @@ describe("session lifecycle", () => {
 			expect(pi.handlers.has(event)).toBe(true);
 		}
 
-		const shutdown = pi.handlers.get("session_shutdown")[0];
-		await expect(Promise.resolve(shutdown({ type: "session_shutdown" }, ctx))).resolves.toBeUndefined();
+		await pi.handlers.get("session_shutdown")[0]({ type: "session_shutdown" }, ctx);
+		expect(composer.listenerCount()).toBe(0);
 		expect(Object.getOwnPropertyDescriptor(ui, "formDialog").value).toBe(ui.original.formDialog);
 	});
 
@@ -241,8 +285,6 @@ describe("session lifecycle", () => {
 		expect(instance.mode).toBe("rpc");
 		expect(instance.capabilities.canCompose).toBe(true);
 		expect(instance.capabilities.canUseTuiSurface).toBe(false);
-
-		expect(ui.setEditorComponent.called()).toBe(false);
 		expect(Object.getOwnPropertyDescriptor(ui, "formDialog").value).toBe(ui.original.formDialog);
 
 		const shutdown = pi.handlers.get("session_shutdown")[0];
@@ -282,7 +324,7 @@ describe("session lifecycle", () => {
 		const handler = pi.handlers.get("session_start")[0];
 		await Promise.resolve(handler({ type: "session_start" }, ctx));
 
-		expect(ui.setEditorComponent.called()).toBe(false);
+		expect(Object.getOwnPropertyDescriptor(ui, "formDialog").value).toBe(ui.original.formDialog);
 	});
 
 	test("contains a throwing ui and never rejects into the omp host", async () => {

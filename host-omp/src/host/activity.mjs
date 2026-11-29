@@ -30,12 +30,40 @@ export function textBlocks(content, type, field) {
 	return content.flatMap((block) => block?.type === type && block[field]?.trim() ? [block[field]] : []).join("\n");
 }
 
-export function formatFallbackLine(entry, now) {
-	const elapsed = Math.max(0, Math.floor((now - entry.startedAt) / 1000));
-	const title = entry.definition?.label ?? entry.toolName;
-	const prefix = entry.label ? `${entry.label} ` : "";
-	const tail = entry.partialText ? ` · ${entry.partialText}` : " · running";
-	return `${prefix}• ${title}${tail} ${elapsed}s`;
+function singleLine(value) {
+	return value.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function firstString(record, ...keys) {
+	for (const key of keys) {
+		const candidate = record[key];
+		if (typeof candidate === "string" && candidate.trim()) return singleLine(candidate);
+	}
+	return undefined;
+}
+
+export function summarizeToolArgs(toolName, args) {
+	if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
+	const intent = firstString(args, "i", "intent");
+	if (intent) return intent;
+	switch (toolName) {
+		case "bash":
+			return firstString(args, "command");
+		case "read":
+		case "write":
+		case "edit":
+		case "glob":
+			return firstString(args, "path");
+		case "grep": {
+			const pattern = firstString(args, "pattern");
+			const path = firstString(args, "path");
+			return [pattern, path].filter(Boolean).join(" · ") || undefined;
+		}
+		case "js":
+			return firstString(args, "title", "code");
+		default:
+			return firstString(args, "path", "query", "name", "task", "title", "command");
+	}
 }
 
 function appendDelta(base, delta) {

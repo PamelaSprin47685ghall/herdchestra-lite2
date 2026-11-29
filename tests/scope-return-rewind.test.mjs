@@ -27,6 +27,7 @@ import { waitForReady } from "../src/tools/join-wait.mjs";
 import { notePanhandled } from "../src/scope/panhandle.mjs";
 import { handleForkCall, handleJoinCall, handleReturnCall } from "../src/station/fork-controls.mjs";
 import { executeReturn } from "../src/station/execute.mjs";
+import { createToolCallLedger } from "../src/station/domain/tool-call-ledger.mjs";
 import {
 	RETURN_OATH_KEY,
 	RETURN_OATH_BREAK,
@@ -357,34 +358,8 @@ describe("child scope_return rewind (O(1) stack depth + identity preservation)",
 	});
 });
 
-describe("mixed tool-call batch refusal and stopAfterScopeReturn", () => {
-	test("refuses scope_return when paired with sibling tool calls in the same assistant message", () => {
-		const ledger = createBracketLedger();
-		registerFork(ledger, { forkId: "f1", ownerId: "root", levelKey: "L0", fsm: "x", depth: 0 });
-		const carrying = {
-			role: "assistant",
-			content: [
-				{ type: "toolCall", id: "e1", name: "edit", arguments: { path: "a.mjs" } },
-				{ type: "toolCall", id: "r1", name: "scope_return", arguments: { dafny: "done", ...OATH } },
-			],
-		};
-		const station = {
-			state: { relay: { generation: 0, canStop: false, userPrompts: [], pendingRewind: null } },
-			forkLedgerPort: () => ledger,
-			forkIdentityPort: () => ({ forkId: "f1", parentOwnerId: "root" }),
-			contextMessages: () => [carrying],
-		};
-		const out = handleReturnCall(
-			station,
-			{ id: "r1", name: "scope_return", arguments: { dafny: "done", ...OATH } },
-			{ currentMessage: carrying },
-		);
-		expect(out.isError).toBe(true);
-		expect(out.details.code).toBe("MIXED_RETURN_TOOL_CALLS");
-		expect(forkOf(ledger, "f1").status).toBe(RUNNING);
-	});
-
-	test("stopAfterScopeReturn aborts only when details.stopLoop === true", () => {
+  describe("stopAfterScopeReturn and Option 1A turn latch", () => {
+  	test("stopAfterScopeReturn aborts only when details.stopLoop === true", () => {
 		const aborts = [];
 		const agent = {
 			afterToolCall: undefined,
@@ -406,12 +381,40 @@ describe("mixed tool-call batch refusal and stopAfterScopeReturn", () => {
 				isError: false,
 				result: { details: { accepted: true, rewind: true, stopLoop: true } },
 			});
-			expect(aborts).toEqual([Symbol.for("pi-agent-core.terminal-tool-result")]);
-		} finally {
-			detach();
-		}
-	});
-});
+  		expect(aborts).toEqual([Symbol.for("pi-agent-core.terminal-tool-result")]);
+  		} finally {
+  			detach();
+  		}
+  	});
+
+  	test("executeControl latches TURN_TERMINATED after a stopLoop result", () => {
+  		let terminated = false;
+  		const station = {
+  			toolCallLedger: createToolCallLedger(),
+  			state: { relay: { generation: 0, canStop: false, userPrompts: [], pendingRewind: null } },
+  			forkLedgerPort: () => null,
+  			forkIdentityPort: () => null,
+  			contextMessages: () => [],
+  			host: {},
+  			manager: { appendCompaction: () => {} },
+  			isTurnTerminated: () => terminated,
+  			noteTurnTerminated: () => { terminated = true; },
+  			assistantForToolCall: () => null,
+  			persist: () => true,
+  		};
+  		// A root rewind return commits stopLoop: the latch trips synchronously.
+  		const first = executeReturn(station, "latch-call-1", { dafny: "rewind with report", ...CONTINUE }, null);
+  		expect(first.isError).toBeUndefined();
+  		expect(first.details?.stopLoop).toBe(true);
+  		expect(terminated).toBe(true);
+  		// Every later control call in the terminated turn is refused before any
+  		// ledger work — covering both same-script Promise.all races and
+  		// concurrent sibling js beats of one assistant message.
+  		const second = executeReturn(station, "latch-call-2", { dafny: "late call", ...CONTINUE }, null);
+  		expect(second.isError).toBe(true);
+  		expect(second.details.code).toBe("TURN_TERMINATED");
+  	});
+  });
 
   describe("Root scope_return lifecycle (completion gate + unreceived gate + fork reset)", () => {
 	test("unfinished rewinds, unreceived children block the seal, a seal completes, new fork resets completion", () => {

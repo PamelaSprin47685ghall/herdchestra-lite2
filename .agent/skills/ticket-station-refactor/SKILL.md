@@ -98,6 +98,9 @@ host-omp-ui/src/station/domain/{delta-merger,protocol-codec,ticket-result}.mjs
 - **Fork ledger selection:** `selectForkLedger({identity, indexed, restored, create})` returns `{ledger, source, filled, adopt}`; the wiring calls it and honors `adopt`, deciding nothing itself.
 - **Join:** one `joinEnvelope(station, record)` and one render entry point; `finalizeJoin` keeps its `(toolCallId, record)` signature (three test doubles call it, one on the prototype).
 - **UI frames:** `SERVER_FRAMES` (14 names) plus the four direct frames (`command.pending`, `command.result`, `history.page`, `client.error`) must each have a `case` in `host-omp-ui/web/src/protocol/{store.ts,reducers/frames.ts}` (`tests/host-omp-ui/frame-vocabulary.test.mjs`).
+- **Receipt metadata:** `skillReceipt` may attach non-text metadata (`capKeys`, the projection's tool list) to the receipt object. Metadata never enters the receipt text, so `capSignature`, `renderConsoleReceipt` bytes, and prefix cache are unchanged; `src/tools/spawn-ticket.mjs` reads it off the last inherited journal entry to seed a child station's `lastCapKeys`.
+- **`liveState(ctx)`:** the station's side-effect-free projection behind the `js` sandbox `state` proxy. It computes `project(this.capabilitySnapshot(ctx)).state` and must never call `stageDirMeta` — a `state` read inside a script is not a turn boundary and must not advance the directory baseline.
+- **`terminatedTurn`:** transient station state, never persisted. Set synchronously inside `executeControl` the moment a `scope_return` commits `stopLoop: true`; reset only in `finishRewind` (`src/station/handoff-state.mjs`) and the session gates (`onBeforeAgentStart`, `onSessionSwitch`, `onSessionCompact` in `src/station/gates.mjs`) — never in `prepareRequest`, or a mid-turn request would silently unlatch the very turn it is about to end.
 
 ## Edit-tool safety rule
 

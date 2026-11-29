@@ -37,6 +37,7 @@ function collectChain(manager) {
 	let ledgerSealed = false;
 	for (let index = branch.length - 1; index >= 0; index -= 1) {
 		const entry = branch[index];
+		if (entry?.type === "reset_boundary") break;
 		if (entry?.type !== "custom" || entry.customType !== SESSION_STATE_TYPE) {
 			continue;
 		}
@@ -161,6 +162,7 @@ function baseIdOf(manager) {
 		const branch = manager?.getBranch?.() ?? [];
 		for (let index = branch.length - 1; index >= 0; index -= 1) {
 			const entry = branch[index];
+			if (entry?.type === "reset_boundary") break;
 			if (entry?.type !== "custom" || entry.customType !== SESSION_STATE_TYPE) {
 				continue;
 			}

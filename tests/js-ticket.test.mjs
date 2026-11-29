@@ -2,8 +2,9 @@
 //
 // What a consumer depends on:
 //   - the two-line result shape (`> await AsyncFunction(...)` then the value),
-//   - the poka-yoke guards: only projected methods exist, `scope_return` runs
-//     alone, and nothing runs after it — not even inside a `try/catch`,
+//   - the poka-yoke guards: only projected methods exist, `scope_return` may
+//     follow settled calls but never overlaps in-flight work, and nothing runs
+//     after it — not even inside a `try/catch`,
 //   - `details.innerCalls` for the artifact pane and `details.stopLoop` as the
 //     machine channel the host reads to end the loop,
 //   - reconciliation exactly once, whatever the script did.
@@ -143,15 +144,15 @@ describe("the api surface is exactly the projection", () => {
 	});
 });
 
-describe("scope_return exclusivity", () => {
-	test("refuses to run after another call in the same script", async () => {
+describe("scope_return ordering", () => {
+	test("allows scope_return after a completed sequential call in the same script", async () => {
 		const { result, fakeHost } = await run(
 			"await api.read({ path: 'a' });\nawait api.scope_return({ dafny: 'x' });",
 			{ answers: { read: text("hello"), scope_return: text("sealed", { stopLoop: true }) } },
 		);
-		expect(result.isError).toBe(true);
-		expect(result.content[0].text).toContain("MIXED_RETURN_TOOL_CALLS");
-		expect(fakeHost.seen.map((call) => call.name)).toEqual(["read"]);
+		expect(result.isError).toBeUndefined();
+		expect(fakeHost.seen.map((call) => call.name)).toEqual(["read", "scope_return"]);
+		expect(result.details.stopLoop).toBe(true);
 	});
 
 	test("a failed return does not poison a retry", async () => {
@@ -166,9 +167,165 @@ describe("scope_return exclusivity", () => {
 				},
 			},
 		);
-		// Only scope_return calls count, so the retry is allowed through.
+		// A validation failure never trips the latch, so the retry is allowed through.
 		expect(fakeHost.seen.map((call) => call.name)).toEqual(["scope_return", "scope_return"]);
 		expect(result.isError).toBeUndefined();
+	});
+
+	test("rejects scope_return while another call is in flight and allows a retry", async () => {
+		const { result, fakeHost } = await run(
+			[
+				"const [readCall, firstReturn] = await Promise.allSettled([",
+				"  api.read({ path: 'a' }),",
+				"  api.scope_return({ dafny: 'first' }),",
+				"]);",
+				"const retry = await api.scope_return({ dafny: 'second' });",
+				"return JSON.stringify({",
+				"  read: readCall.status,",
+				"  first: firstReturn.status,",
+				"  message: firstReturn.reason?.message ?? '',",
+				"  retry,",
+				"});",
+			].join("\n"),
+			{
+				answers: {
+					read: () => new Promise((resolve) => setTimeout(() => resolve(text("hello")), 5)),
+					scope_return: (args) =>
+						text("sealed", {
+							stopLoop: true,
+							result: { ok: true, dafny: args.dafny },
+						}),
+				},
+			},
+		);
+		const printed = JSON.parse(body(result));
+		expect(printed.read).toBe("fulfilled");
+		expect(printed.first).toBe("rejected");
+		expect(printed.message).toContain("still in flight");
+		expect(printed.retry).toEqual({ ok: true, dafny: "second" });
+		expect(fakeHost.seen.map((call) => call.name)).toEqual(["read", "scope_return"]);
+	});
+});
+
+describe("the station turn latch", () => {
+	test("rejects a sibling api call after scope_return lands stopLoop in the same script", async () => {
+		let terminated = false;
+		const overrides = {
+			noteTurnTerminated: () => {
+				terminated = true;
+			},
+			isTurnTerminated: () => terminated,
+		};
+		const { result, fakeHost } = await run(
+			[
+				"const [returnCall, readCall] = await Promise.allSettled([",
+				"  api.scope_return({ dafny: 'x' }),",
+				"  api.read({ path: 'a' }),",
+				"]);",
+				"return JSON.stringify({",
+				"  returnStatus: returnCall.status,",
+				"  readStatus: readCall.status,",
+				"  readError: readCall.reason?.message ?? '',",
+				"});",
+			].join("\n"),
+			{
+				stationOverrides: overrides,
+				answers: {
+					read: text("hello"),
+					scope_return: () => {
+						overrides.noteTurnTerminated();
+						return text("sealed", { stopLoop: true, result: { ok: true } });
+					},
+				},
+			},
+		);
+		expect(fakeHost.seen.map((call) => call.name)).toEqual(["scope_return"]);
+		expect(JSON.parse(body(result))).toEqual({
+			returnStatus: "fulfilled",
+			readStatus: "rejected",
+			readError: "Turn already terminated by scope_return: api.read is no longer available.",
+		});
+	});
+
+	test("blocks api calls in a concurrent js beat sharing the station", async () => {
+		let terminated = false;
+		const fakeStation = station(PROJECTION, {
+			noteTurnTerminated: () => {
+				terminated = true;
+			},
+			isTurnTerminated: () => terminated,
+		});
+		const seen = [];
+		const fakeHost = {
+			dispatchInnerTool: (name, id, args) => {
+				seen.push({ name, id, args });
+				if (name === "scope_return") {
+					fakeStation.noteTurnTerminated();
+					return Promise.resolve(text("sealed", { stopLoop: true, result: { ok: true } }));
+				}
+				return Promise.resolve(text("hello"));
+			},
+		};
+		const returningBeat = jsTicket(
+			fakeStation,
+			"call-return",
+			{ code: "await api.scope_return({ dafny: 'x' });" },
+			{ agent: null },
+			null,
+			fakeHost,
+		);
+		const readingBeat = jsTicket(
+			fakeStation,
+			"call-read",
+			{ code: "await api.read({ path: 'a' });" },
+			{ agent: null },
+			null,
+			fakeHost,
+		);
+		const [returned, readResult] = await Promise.all([returningBeat, readingBeat]);
+		expect(seen.map((call) => call.name)).toEqual(["scope_return"]);
+		expect(returned.isError).toBeUndefined();
+		expect(readResult.isError).toBe(true);
+		expect(readResult.content[0].text).toContain("Turn already terminated by scope_return");
+	});
+});
+
+describe("the live state view", () => {
+	test("reflects station state updates after a control call in the same script", async () => {
+		let live = { ...PROJECTION.state };
+		const projection = { ...PROJECTION, tools: ["read", "scope_fork", "scope_return"] };
+		const { result } = await run(
+			[
+				"const before = state.unreceived;",
+				"await api.scope_fork({ forks: [] });",
+				"return JSON.stringify({",
+				"  before,",
+				"  after: state.unreceived,",
+				"  has: 'unreceived' in state,",
+				"  keys: Object.keys(state).includes('unreceived'),",
+				"  spread: { ...state }.unreceived,",
+				"  json: JSON.parse(JSON.stringify(state)).unreceived,",
+				"});",
+			].join("\n"),
+			{
+				projection,
+				stationOverrides: { liveState: () => live },
+				answers: {
+					scope_fork: () => {
+						live = { ...live, unreceived: 1 };
+						return text("forked", { result: { started: [] } });
+					},
+				},
+			},
+		);
+		expect(JSON.parse(body(result))).toEqual({
+			before: 0,
+			after: 1,
+			has: true,
+			keys: true,
+			spread: 1,
+			json: 1,
+		});
 	});
 });
 

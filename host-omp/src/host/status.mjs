@@ -133,6 +133,23 @@ export function createStatusRuntime(options = {}) {
 		if (canUseWidget(ctx)) shared.displayHost = ctx;
 	}
 
+	function sessionIdOf(manager) {
+		try {
+			const id = manager?.getSessionId?.();
+			return typeof id === "string" && id !== "" ? id : null;
+		} catch {
+			return null;
+		}
+	}
+
+	function isSupersededFlow(ctx) {
+		const proxy = branchProxyFor(ctx);
+		if (!proxy || !proxy.shared) return false;
+		const flowSessionId = sessionIdOf(proxy);
+		const sharedSessionId = sessionIdOf(proxy.shared);
+		return flowSessionId !== null && sharedSessionId !== null && flowSessionId !== sharedSessionId;
+	}
+
 	function keyFor(ctx) {
 		// One record per session, not per flow. Every fork branch writes
 		// through its own proxy, but all of them share one manager and one
@@ -158,10 +175,10 @@ export function createStatusRuntime(options = {}) {
 		}
 	}
 
-	function initSessionUsage(ctx) {
+	function initSessionUsage(ctx, sessionId = sessionIdOf(keyFor(ctx))) {
 		const key = keyFor(ctx);
 		const session = freshSession();
-		sessions.set(key, session);
+		sessions.set(key, { sessionId, session });
 		shared.totals.set(key, session.totals);
 		readBranchUsage(key, session);
 		return session;
@@ -170,9 +187,19 @@ export function createStatusRuntime(options = {}) {
 	function ensureInitialized(ctx) {
 		rememberDisplayHost(ctx);
 		const key = keyFor(ctx);
+		const currentId = sessionIdOf(key);
 		const existing = sessions.get(key);
-		if (existing) return { key, session: existing, created: false };
-		return { key, session: initSessionUsage(ctx), created: true };
+		if (existing && existing.sessionId === currentId) {
+			return { key, session: existing.session, created: false };
+		}
+		const isSessionSwitch = Boolean(existing && existing.sessionId !== currentId);
+		const session = initSessionUsage(ctx, currentId);
+		if (isSessionSwitch && !ctx?.agent?.parentId) {
+			shared.totals.clear();
+			shared.totals.set(key, session.totals);
+			shared.activeUsageKey = null;
+		}
+		return { key, session, created: true };
 	}
 
 	function canUseWidget(ctx) {
@@ -207,7 +234,7 @@ export function createStatusRuntime(options = {}) {
 
 	function usageCurrentText(session, key) {
 		const activeKey = shared.activeUsageKey;
-		const active = activeKey && activeKey === key ? sessions.get(activeKey)?.last : null;
+		const active = activeKey && activeKey === key ? sessions.get(activeKey)?.session?.last : null;
 		const current = active && anyPositive(active) ? active : session.last;
 		return usageLine(current, totalOfAllSessions());
 	}
@@ -247,13 +274,13 @@ export function createStatusRuntime(options = {}) {
 	}
 
 	function showUsage(ctx) {
-		if (isSubagent(ctx)) return;
+		if (isSubagent(ctx) || isSupersededFlow(ctx)) return;
 		const { session } = ensureInitialized(ctx);
 		flushUsage(ctx, session);
 	}
 
 	function showSessionPrefix(ctx) {
-		if (isSubagent(ctx)) return;
+		if (isSubagent(ctx) || isSupersededFlow(ctx)) return;
 		const { session } = ensureInitialized(ctx);
 		let name;
 		try {
@@ -268,7 +295,7 @@ export function createStatusRuntime(options = {}) {
 	}
 
 	function showHost(ctx) {
-		if (isSubagent(ctx)) return;
+		if (isSubagent(ctx) || isSupersededFlow(ctx)) return;
 		const { session } = ensureInitialized(ctx);
 		const label = hostLabelFromProcess();
 		if (!label) return;
@@ -281,6 +308,7 @@ export function createStatusRuntime(options = {}) {
 	}
 
 	function messageEnd(message, ctx) {
+		if (isSupersededFlow(ctx)) return;
 		const session = bootstrap(ctx);
 		if (message?.role === "assistant") {
 			const usage = message.usage;
@@ -340,6 +368,26 @@ export function createStatusRuntime(options = {}) {
 				showUsage(ctx);
 			}),
 		);
+		const handleSessionReset = (event, ctx) => {
+			const reason = event?.reason ?? event?.handoffReason;
+			if (event?.type === "session_switch" && (reason === "handoff" || event?.handoff === true)) {
+				showUsage(ctx);
+				return;
+			}
+			if (!ctx?.agent?.parentId) {
+				rememberDisplayHost(ctx);
+				const key = keyFor(ctx);
+				const session = initSessionUsage(ctx);
+				shared.totals.clear();
+				shared.totals.set(key, session.totals);
+				shared.activeUsageKey = null;
+			}
+			showSessionPrefix(ctx);
+			showHost(ctx);
+			showUsage(ctx);
+		};
+		on("session_switch", safe(handleSessionReset));
+		on("session_branch", safe(handleSessionReset));
 		on(
 			"message_end",
 			safe((event, ctx) => messageEnd(event?.message, ctx)),

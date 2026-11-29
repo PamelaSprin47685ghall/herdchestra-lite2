@@ -512,6 +512,134 @@ describe("termination hook binding", () => {
   });
 });
 
+describe("late identity binding", () => {
+  test("a base attach made without identity upgrades in place when identity arrives", () => {
+    const wiring = createForkWiring();
+    const station = stationOf();
+    const first = attachBaseForkPorts(station, wiring, { conversationKey: "c" });
+    expect(station.forkOwnerId()).toBeNull();
+    const identity = { forkId: "child-late", ledger: first.ledger, childDepth: 1 };
+    const second = attachBaseForkPorts(station, wiring, { conversationKey: "c", identity });
+    // The same attach record is reused; only the identity is upgraded.
+    expect(second).toBe(first);
+    expect(station.forkIdentityPort()).toBe(identity);
+    expect(station.forkOwnerId()).toBe("child-late");
+    expect(station.forkDepthPort()).toBe(1);
+  });
+
+  test("the host bind upgrades a missing identity instead of keeping the child a root", () => {
+    const wiring = createForkWiring();
+    const station = stationOf();
+    attachBaseForkPorts(station, wiring, { conversationKey: "c" });
+    expect(station.forkOwnerId()).toBeNull();
+    const identity = {
+      forkId: "child-host",
+      ledger: ledgerFor(wiring.registry, "c"),
+      childDepth: 1,
+    };
+    bindHostForkPorts(station, wiring, { identity, display: null });
+    expect(station.forkIdentityPort()).toBe(identity);
+    expect(station.forkOwnerId()).toBe("child-host");
+  });
+
+  test("an existing identity is never overwritten by a later attach", () => {
+    const wiring = createForkWiring();
+    const station = stationOf();
+    const original = { forkId: "child-first", ledger: null, childDepth: 1 };
+    attachBaseForkPorts(station, wiring, { conversationKey: "c", identity: original });
+    const intruder = { forkId: "child-second", ledger: null, childDepth: 2 };
+    attachBaseForkPorts(station, wiring, { conversationKey: "c", identity: intruder });
+    bindHostForkPorts(station, wiring, { identity: intruder, display: null });
+    expect(station.forkOwnerId()).toBe("child-first");
+  });
+
+  test("prepareChildContext refuses a station that stays identity-less after refresh", async () => {
+    const { prepareChildContext } = await import("../host-omp/src/host/branch-context.mjs");
+    const session = {
+      agent: { id: "child-x", addBeforeModelCallHook: () => () => {} },
+      extensionRunner: { createContext: () => ({ agent: { id: "child-x" } }) },
+    };
+    const station = { prepareRequest: () => null, forkOwnerId: () => null };
+    const result = prepareChildContext(session, () => station, { refresh: () => {} });
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe("NO_IDENTITY");
+  });
+
+  test("spawnChildTicket fails fast when the child cannot bind fork identity", async () => {
+    const wiring = createForkWiring();
+    const ledger = ledgerFor(wiring.registry, "no-identity");
+    registerFork(ledger, { forkId: "ni", ownerId: "root", levelKey: "L", fsm: "x", depth: 0 });
+    const result = await spawnChildTicket(specFor("ni"), {
+      registry: wiring.registry,
+      ledger,
+      createSession: async () => ({ ok: true, session: sessionOf("must never run") }),
+      prepareChild: () => ({
+        ok: false,
+        code: "NO_IDENTITY",
+        error: new Error("Child station could not bind fork identity after refresh."),
+      }),
+    });
+    expect(result.failed).toBe(true);
+    const outcome = outcomeOf(wiring.registry, "ni");
+    expect(outcome.failed).toBe(true);
+    expect(outcome.reason).toContain("identity");
+    expect(outcome.record).toBe("");
+  });
+
+  test("the spawner seeds the child capability baseline from the newest inherited probe", async () => {
+    const wiring = createForkWiring();
+    const ledger = ledgerFor(wiring.registry, "capkeys-seed");
+    registerFork(ledger, { forkId: "sk", ownerId: "root", levelKey: "L", fsm: "x", depth: 0 });
+    const seeded = [];
+    const childStation = {
+      manager: null,
+      prepareRequest: () => null,
+      adoptChildBranch: () => {},
+      seedCapKeys: (keys) => seeded.push(keys),
+    };
+    const session = sessionOf("done", { registry: wiring.registry, ledger, forkId: "sk" });
+    // Inherited context ends with the upscope's probe; an older probe without
+    // capKeys must not win over the newest one.
+    session.messages.push(
+      { role: "user", content: "inherited work" },
+      { herdSkill: true, content: "older probe without metadata" },
+      { herdSkill: true, capKeys: ["read", "edit", "bash"], content: "upscope probe" },
+    );
+    await spawnChildTicket(specFor("sk"), {
+      registry: wiring.registry,
+      ledger,
+      createSession: async () => ({ ok: true, session }),
+      prepareChild: () => ({ ok: true, station: childStation }),
+    });
+    expect(seeded).toEqual([["read", "edit", "bash"]]);
+  });
+
+  test("a newest probe without capKeys stops the scan instead of reaching older probes", async () => {
+    const wiring = createForkWiring();
+    const ledger = ledgerFor(wiring.registry, "capkeys-stop");
+    registerFork(ledger, { forkId: "sk2", ownerId: "root", levelKey: "L", fsm: "x", depth: 0 });
+    const seeded = [];
+    const childStation = {
+      manager: null,
+      prepareRequest: () => null,
+      adoptChildBranch: () => {},
+      seedCapKeys: (keys) => seeded.push(keys),
+    };
+    const session = sessionOf("done", { registry: wiring.registry, ledger, forkId: "sk2" });
+    session.messages.push(
+      { herdSkill: true, capKeys: ["ancient"], content: "ancient probe" },
+      { herdSkill: true, content: "newest probe, no metadata" },
+    );
+    await spawnChildTicket(specFor("sk2"), {
+      registry: wiring.registry,
+      ledger,
+      createSession: async () => ({ ok: true, session }),
+      prepareChild: () => ({ ok: true, station: childStation }),
+    });
+    expect(seeded).toEqual([]);
+  });
+});
+
 describe("child identity table", () => {
   test("an identity written before the spawn is visible by fork id", async () => {
     const {

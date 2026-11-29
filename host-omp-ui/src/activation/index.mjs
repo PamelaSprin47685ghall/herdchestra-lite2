@@ -14,9 +14,8 @@ import { mountTuiFence } from "../host/tickets/fence-ticket.mjs";
 import { initialFence, isTuiSurface } from "../station/domain/fence-lifecycle.mjs";
 import {
 	getLastCapture,
-	installComposerCapture,
+	installInteractiveModeCapture,
 	loadTuiModules,
-	setRealCustomEditor,
 } from "../host/tui-fence.mjs";
 import { createUiBridgeStation } from "../station/ui-bridge-station.mjs";
 import { wireCommands } from "./commands.mjs";
@@ -72,6 +71,11 @@ export async function shutdownRuntime(current, { deadlineMs = 2000 } = {}) {
 	if (runtime === current) runtime = null;
 	current.unsubscribeCapture?.();
 	try {
+		current.editorBinding?.dispose?.();
+	} catch (error) {
+		record("editor-binding-dispose", error);
+	}
+	try {
 		current.bridge?.cancel?.();
 	} catch (error) {
 		record("bridge-cancel", error);
@@ -102,8 +106,9 @@ export function wireUiExtension(pi, env = {}) {
 			}
 			const isTui = isTuiSurface(ctx);
 			const modules = isTui ? await loadTuiModules(pi) : null;
-			if (modules?.CustomEditor) setRealCustomEditor(modules.CustomEditor);
-			if (modules?.Composer) installComposerCapture({ ComposerClass: modules.Composer });
+			if (modules?.InteractiveMode) {
+				installInteractiveModeCapture({ InteractiveModeClass: modules.InteractiveMode });
+			}
 
 			const adapter = createSessionAdapter({ ctx, pi });
 			const runtimeRef = {
@@ -112,6 +117,7 @@ export function wireUiExtension(pi, env = {}) {
 				adapter,
 				modules,
 				capture: isTui ? getLastCapture() : null,
+				editorBinding: null,
 				url: null,
 				reason: "starting the local web surface",
 				server: null,
@@ -132,12 +138,17 @@ export function wireUiExtension(pi, env = {}) {
 				ctx,
 				diagnostics: diagnostics(),
 				getServer: () => runtimeRef.server,
-				getEditor: () => runtimeRef.capture?.editor,
-				getTui: () => runtimeRef.capture?.tui,
-				getReconciler: () => runtimeRef.reconciler,
+				getEditor: () => runtimeRef.editorBinding,
+				getSurfaceRuntime: () => ({
+					reconciler: runtimeRef.reconciler,
+					shell: runtimeRef.capture?.shell ?? null,
+					surface: runtimeRef.capture?.surface ?? runtimeRef.capture?.shell?.surface ?? null,
+					dispatch: runtimeRef.modules?.dispatch ?? null,
+					reactive: runtimeRef.modules?.reactive ?? null,
+					onAfterInput: () => runtimeRef.editorBinding?.refreshCompletion?.({ fresh: true }),
+				}),
 			});
 			const bridge = createUiBridge({ station, getServer: () => runtimeRef.server });
-			runtimeRef.capture?.editor?.setBridge?.(bridge);
 			runtimeRef.station = station;
 			runtimeRef.tickets = tickets;
 			runtimeRef.bridge = bridge;

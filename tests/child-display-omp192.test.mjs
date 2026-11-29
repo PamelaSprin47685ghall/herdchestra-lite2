@@ -49,7 +49,14 @@ run("scope header renders cleanly under omp 19.2 pi-tui", async () => {
 	await import(`${BASE}/pi-coding-agent/src/ui/styles/messages/frame.ts`);
 
 	const theme = loadThemeSync("dark");
-	const env = { theme: () => theme, clock: () => 0, focus: () => null, reduceMotion: () => true, hyperlinks: () => false };
+	const env = {
+		theme: () => theme,
+		clock: () => 0,
+		focus: () => null,
+		reduceMotion: () => true,
+		spinnerInterval: () => 80,
+		hyperlinks: () => false,
+	};
 	const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
 	const headerNode = renderChildActivity({ details: { label: "Worker" } }, { expanded: false }, theme, tui);
@@ -58,6 +65,38 @@ run("scope header renders cleanly under omp 19.2 pi-tui", async () => {
 	expect(tui.isUiNode(output)).toBe(true);
 	expect(errors).toHaveLength(0);
 	expect(paintNode(env, headerNode, 80).rows.map(strip).join("\n")).toContain("Worker");
+
+	// Active-tool tray paints native inline `tool` rows under omp 19.3+.
+	await import(`${BASE}/pi-tui/src/term/painters/layout.ts`);
+	await import(`${BASE}/pi-tui/src/term/painters/tool.ts`);
+	const root = new FakeSession();
+	const child = new FakeSession();
+	let trayFactory = null;
+	const display = childDisplayFor(
+		root,
+		{ setWidget(_key, content) { trayFactory = content; }, setWorkingMessage() {} },
+		{ tui },
+	);
+	display.attach("Worker", child);
+	child.emit({ type: "tool_execution_start", toolCallId: "b1", toolName: "bash", args: { command: "bun test" } });
+	child.emit({
+		type: "tool_execution_update",
+		toolCallId: "b1",
+		toolName: "bash",
+		partialResult: { content: [{ type: "text", text: "running 12/12" }] },
+	});
+	const trayView = extensionOutput(
+		trayFactory({ requestRender() {}, size: () => ({ columns: 80, rows: 24 }), suspend: (r) => r() }, theme),
+		{ onError: (error) => errors.push(String(error)) },
+	);
+	const trayNode = typeof trayView === "function" ? trayView() : trayView;
+	const paintedRows = paintNode(env, trayNode, 80).rows.map(strip);
+	expect(errors).toHaveLength(0);
+	expect(paintedRows).toHaveLength(1);
+	expect(paintedRows[0]).toContain("Worker");
+	expect(paintedRows[0]).toContain("bash");
+	expect(paintedRows[0]).toContain("bun test");
+	expect(paintedRows[0]).toContain("running 12/12");
 });
 
 run("a retired todo tool no longer paints a card, and long child thinking streams end-to-end without stopping mid-stream", async () => {

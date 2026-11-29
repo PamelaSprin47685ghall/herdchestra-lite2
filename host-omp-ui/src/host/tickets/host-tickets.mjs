@@ -86,8 +86,7 @@ export function createHostTickets({
 	diagnostics,
 	getServer,
 	getEditor,
-	getTui,
-	getReconciler,
+	getSurfaceRuntime,
 	userAbort,
 } = {}) {
 	const fail = (domain, error) => {
@@ -146,7 +145,20 @@ export function createHostTickets({
 				if (defaultEditor?.disableSubmit) return { ok: false, code: "editor_not_ready" };
 				if (decoded.length) {
 					const editor = defaultEditor;
-					if (!editor || typeof editor.setText !== "function" || typeof editor.getText !== "function" || typeof editor.insertTextAttachment !== "function" || !Array.isArray(editor.pendingImages) || (decoded.some((item) => item.mimeType.startsWith("image/")) && (typeof editor.insertText !== "function" || !Array.isArray(editor.pendingImageLinks))) || (typeof editor.submitRemote !== "function" && typeof editor.submit !== "function")) return { ok: false, code: "editor_unavailable" };
+					const canAttachImages =
+						typeof editor?.attachImage === "function" ||
+						(typeof editor?.insertText === "function" && Array.isArray(editor?.pendingImageLinks));
+					if (
+						!editor ||
+						typeof editor.setText !== "function" ||
+						typeof editor.getText !== "function" ||
+						typeof editor.insertTextAttachment !== "function" ||
+						!Array.isArray(editor.pendingImages) ||
+						(decoded.some((item) => item.mimeType.startsWith("image/")) && !canAttachImages) ||
+						(typeof editor.submitRemote !== "function" && typeof editor.submit !== "function")
+					) {
+						return { ok: false, code: "editor_unavailable" };
+					}
 					const previousText = editor.getText();
 					const previousCursor = editor.getCursor?.();
 					if ((previousText && previousText !== content) || editor.pendingImages.length || editor.pendingTexts?.length) return { ok: false, code: "draft_conflict" };
@@ -154,9 +166,13 @@ export function createHostTickets({
 					editor.setText(content);
 					for (const item of decoded) {
 						if (item.mimeType.startsWith("image/")) {
-							editor.pendingImages.push({ type: "image", mimeType: item.mimeType, data: item.data });
-							editor.pendingImageLinks.push(undefined);
-							editor.insertText(`[Image #${editor.pendingImages.length}]`);
+							if (typeof editor.attachImage === "function") {
+								editor.attachImage({ mimeType: item.mimeType, data: item.data });
+							} else {
+								editor.pendingImages.push({ type: "image", mimeType: item.mimeType, data: item.data });
+								editor.pendingImageLinks.push(undefined);
+								editor.insertText(`[Image #${editor.pendingImages.length}]`);
+							}
 						} else editor.insertTextAttachment(decodeText(item.bytes));
 					}
 					if (typeof editor.getText === "function") content = editor.getText();
@@ -305,7 +321,7 @@ export function createHostTickets({
 		},
 		async routeSurfaceEventTicket(event) {
 			try {
-				return routeSurfaceEvent({ reconciler: getReconciler(), tui: getTui(), event });
+				return routeSurfaceEvent({ ...(getSurfaceRuntime?.() ?? {}), event });
 			} catch (error) {
 				return fail("surface-event", error);
 			}
@@ -315,12 +331,8 @@ export function createHostTickets({
 				if (typeof data !== "string" || !data || data.length > MAX_SURFACE_KEYS) {
 					return { ok: false, code: "invalid_keys" };
 				}
-				if (typeof getTui()?.injectDebugInput !== "function") return { ok: false, code: "unsupported" };
-				// Reuse the routed path so the completion mirror is refreshed
-				// after arrow keys move the TUI autocomplete selection.
 				return routeSurfaceEvent({
-					reconciler: getReconciler(),
-					tui: getTui(),
+					...(getSurfaceRuntime?.() ?? {}),
 					event: { ev: "keys", data },
 				});
 			} catch (error) {

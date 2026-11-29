@@ -205,11 +205,28 @@ export function canProxyBranchManager(shared) {
 	}
 }
 
-function registerFlowProxy(shared, proxy, keys) {
-	let map = flowProxies.get(shared);
+function flowBucketKey(shared, sessionId) {
+	if (typeof sessionId === "string" && sessionId !== "") return `session:${sessionId}`;
+	try {
+		const live = typeof shared?.getSessionId === "function" ? shared.getSessionId() : null;
+		if (typeof live === "string" && live !== "") return `session:${live}`;
+	} catch {
+		// Treat a throwing getSessionId as the default bucket.
+	}
+	return "";
+}
+
+function registerFlowProxy(shared, proxy, keys, sessionId) {
+	let buckets = flowProxies.get(shared);
+	if (!buckets) {
+		buckets = new Map();
+		flowProxies.set(shared, buckets);
+	}
+	const bucketKey = flowBucketKey(shared, sessionId);
+	let map = buckets.get(bucketKey);
 	if (!map) {
 		map = new Map();
-		flowProxies.set(shared, map);
+		buckets.set(bucketKey, map);
 	}
 	for (const key of keys) {
 		if (typeof key === "string" && key !== "") map.set(key, proxy);
@@ -225,7 +242,7 @@ export function findBranchManager(value, flowKey) {
 	if (!value || (typeof value !== "object" && typeof value !== "function")) return null;
 	if (isBranchManager(value)) return value;
 	if (typeof flowKey !== "string" || flowKey === "") return null;
-	return flowProxies.get(value)?.get(flowKey) ?? null;
+	return flowProxies.get(value)?.get(flowBucketKey(value))?.get(flowKey) ?? null;
 }
 
 function acquireLease(shared) {
@@ -309,6 +326,17 @@ function assertWritable(state) {
 	if (state.lease.sealed) {
 		throw new BranchManagerError("BRANCH_RELEASED", "flow proxy is sealed; its appends can no longer be obeyed");
 	}
+	if (
+		typeof state.ownerSessionId === "string" &&
+		state.ownerSessionId !== "" &&
+		typeof state.shared?.getSessionId === "function" &&
+		state.shared.getSessionId() !== state.ownerSessionId
+	) {
+		throw new BranchManagerError(
+			"BRANCH_SESSION_CHANGED",
+			"shared manager switched to another session; flow proxy can no longer write",
+		);
+	}
 }
 
 /**
@@ -357,9 +385,17 @@ export function createBranchManager(shared, options = {}) {
 		}
 	}
 	const lease = acquireLease(shared);
-	const state = { tail, label: options.label ?? "", lease };
+	const ownerSessionId = typeof shared.getSessionId === "function" ? shared.getSessionId() : undefined;
+	const state = { tail, label: options.label ?? "", lease, shared, ownerSessionId };
 	const operations = Object.create(null);
 	const currentTail = () => state.tail;
+
+	operations.getSessionId = () =>
+		typeof ownerSessionId === "string" && ownerSessionId !== ""
+			? ownerSessionId
+			: typeof shared.getSessionId === "function"
+				? shared.getSessionId()
+				: undefined;
 
 	function writeAtTail(name, args) {
 		assertWritable(state);
@@ -587,6 +623,6 @@ export function createBranchManager(shared, options = {}) {
 			return property in target || property in shared;
 		},
 	});
-	registerFlowProxy(shared, proxy, [options.flowId, options.label]);
+	registerFlowProxy(shared, proxy, [options.flowId, options.label], ownerSessionId);
 	return proxy;
 }

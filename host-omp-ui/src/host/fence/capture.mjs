@@ -1,9 +1,6 @@
-// The TUI fence captures the live Composer and decorates the host UI methods.
-// omp constructs its startup Composer before extension factories run, so
-// setFrameProvider is already spent; renderFrame is the first prototype method
-// the live instance still calls, and patching it captures the real Composer for
-// every later frame.
-const CAPTURE = Symbol.for("herd.omp.ui.composerCapture");
+// The TUI fence captures the live InteractiveMode (shell, reactive surface,
+// and built-in Composer) and decorates the host UI dialog/status methods.
+const CAPTURE = Symbol.for("herd.omp.ui.interactiveModeCapture");
 const DIALOG_OPTION_INDEX = {
 	select: 2,
 	confirm: 2,
@@ -28,50 +25,77 @@ export function subscribeComposerCapture(listener) {
 	return () => captureListeners.delete(listener);
 }
 
+function captureSnapshot(instance) {
+	if (!instance || typeof instance !== "object") return null;
+	const shell = instance.shell ?? null;
+	const surface = instance.surface ?? shell?.surface ?? null;
+	const composer = instance.composer ?? null;
+	return { mode: instance, shell, surface, composer };
+}
+
 export function publishCapture(value) {
 	lastCapture = value;
 	const changed =
-		lastNotified?.composer !== value?.composer ||
-		lastNotified?.tui !== value?.tui ||
-		lastNotified?.editor !== value?.editor;
+		lastNotified?.mode !== value?.mode ||
+		lastNotified?.shell !== value?.shell ||
+		lastNotified?.surface !== value?.surface ||
+		lastNotified?.composer !== value?.composer;
 	if (changed) {
 		lastNotified = value;
 		for (const listener of captureListeners) {
 			try {
 				listener(value);
 			} catch {
-				// A listener must not break the render path.
+				// A listener must not break the host lifecycle.
 			}
 		}
 	}
 	try {
-		const state = value?.composer?.constructor?.prototype?.[CAPTURE];
+		const state = value?.mode?.constructor?.prototype?.[CAPTURE];
 		state?.callback?.(value);
 	} catch {
-		// An onCaptured hook must not break the render path either.
+		// An onCaptured hook must not break the host lifecycle either.
 	}
 }
 
-export function installComposerCapture({ ComposerClass, onCaptured } = {}) {
-	if (!ComposerClass?.prototype) return { installed: false };
-	const proto = ComposerClass.prototype;
-	let state = proto[CAPTURE];
+function findDescriptor(proto, key) {
+	for (let cursor = proto; cursor && cursor !== Object.prototype; cursor = Object.getPrototypeOf(cursor)) {
+		const descriptor = Object.getOwnPropertyDescriptor(cursor, key);
+		if (descriptor) return { owner: cursor, descriptor };
+	}
+	return null;
+}
+
+export function installInteractiveModeCapture({ InteractiveModeClass, onCaptured } = {}) {
+	if (!InteractiveModeClass?.prototype) return { installed: false };
+	const proto = InteractiveModeClass.prototype;
+	let state = Object.hasOwn(proto, CAPTURE) ? proto[CAPTURE] : undefined;
 	if (!state) {
 		state = { callback: undefined };
 		Object.defineProperty(proto, CAPTURE, { value: state, configurable: true });
-		const originalRender = proto.renderFrame;
-		const originalSetEditor = proto.setEditor;
-		proto.renderFrame = function (...args) {
-			const result = originalRender?.apply(this, args);
-			publishCapture({ composer: this, tui: this.ui, editor: this.editor });
-			return result;
-		};
-		if (typeof originalSetEditor === "function") {
-			proto.setEditor = function (...args) {
-				const result = originalSetEditor.apply(this, args);
-				publishCapture({ composer: this, tui: this.ui, editor: this.editor });
-				return result;
-			};
+		for (const method of ["initHooksAndCustomTools", "setWorkingMessage"]) {
+			const original = proto[method];
+			if (typeof original !== "function") continue;
+			Object.defineProperty(proto, method, {
+				configurable: true,
+				writable: true,
+				value: function (...args) {
+					publishCapture(captureSnapshot(this));
+					return original.apply(this, args);
+				},
+			});
+		}
+		const expanded = findDescriptor(proto, "toolOutputExpanded");
+		if (expanded?.descriptor.configurable && typeof expanded.descriptor.get === "function") {
+			const originalGet = expanded.descriptor.get;
+			Object.defineProperty(proto, "toolOutputExpanded", {
+				...expanded.descriptor,
+				get() {
+					const result = originalGet.call(this);
+					publishCapture(captureSnapshot(this));
+					return result;
+				},
+			});
 		}
 	}
 	state.callback = onCaptured;
@@ -81,6 +105,19 @@ export function installComposerCapture({ ComposerClass, onCaptured } = {}) {
 			state.callback = undefined;
 		},
 	};
+}
+
+/**
+ * Synchronously capture the live InteractiveMode bound to `ui` via the side-effect-free
+ * `getToolsExpanded()` query, which reads `InteractiveMode.prototype.toolOutputExpanded`.
+ */
+export function probeInteractiveMode(ui) {
+	try {
+		ui?.getToolsExpanded?.();
+	} catch {
+		// Probing is opportunistic; pre-captured instances remain available.
+	}
+	return lastCapture;
 }
 
 const DIALOG_WRAPPER = Symbol.for("herd.omp.ui.dialogWrapper");
@@ -188,16 +225,11 @@ export function decorateUiContext({ ui, mode, isSubagent, bridge } = {}) {
 		});
 		installed.push(name);
 	}
-	return { installed, ok: true, dispose() { for (const restore of restores) restore(); } };
-}
-
-export function findDescriber(node, seen = new Set(), depth = 0) {
-	if (!node || typeof node !== "object" || seen.has(node) || depth > 5) return null;
-	seen.add(node);
-	if (typeof node.describeSurface === "function") return node;
-	for (const child of node.children ?? []) {
-		const found = findDescriber(child, seen, depth + 1);
-		if (found) return found;
-	}
-	return null;
+	return {
+		installed,
+		ok: true,
+		dispose() {
+			for (const restore of restores) restore();
+		},
+	};
 }

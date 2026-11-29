@@ -1,17 +1,16 @@
-// The active-tool tray: one row per unsettled tool call, above the editor.
+// The active-tool tray: one inline reactive `tool` node per unsettled tool call,
+// mounted above the composer.
 //
 // A slow call (scope_join, scope_return, any long tool) must not pin the
 // transcript retirement frontier, so it lives here until it settles and then
-// appends at full size. The tray owns its own widget lifecycle, its own card
-// cache and its own clock; the display arbiter only asks it to start, update,
-// end or clear. The host's widget key and card component are supplied by the
-// caller: this module owns the tray, not the host's naming or the class.
+// appends at full size. In omp 19.3+, both Tern and the terminal renderer paint
+// `<tool frame="inline" status="running" ... />` natively with animated
+// spinners, theme colors and width-bounded truncation, driven reactively by a
+// signal with no polling timer.
 
 import { record } from "../diagnostics.mjs";
-
-import { formatFallbackLine, textBlocks } from "../activity.mjs";
-
-const noopRepaint = { requestRender() {}, requestComponentRender() {}, resetDisplay() {} };
+import { summarizeToolArgs, textBlocks } from "../activity.mjs";
+import { getHostTui } from "../tui-runtime.mjs";
 
 function resolveTool(session, toolName) {
 	try {
@@ -39,31 +38,52 @@ function isBuiltInTool(session, toolName) {
 
 export { isBuiltInTool, resolveCwd, resolveTool };
 
-function buildToolCard(Card, tool, tui) {
-	const options = tool.builtIn === undefined ? {} : { useBuiltInRenderer: tool.builtIn };
-	const card = new Card(tool.toolName, tool.args, options, tool.definition, tui ?? noopRepaint, tool.cwd, tool.toolCallId);
-	card.setArgsComplete?.(tool.toolCallId);
-	card.setExecutionStarted?.(tool.toolCallId);
-	return card;
+function renderEntryNode(tui, entry) {
+	const toolNode = tui.jsx("tool", {
+		key: entry.label ? "tool" : entry.id,
+		frame: "inline",
+		status: "running",
+		title: entry.title,
+		...(entry.target ? { target: entry.target } : {}),
+		...(entry.partialText ? { note: entry.partialText } : {}),
+	});
+	if (!entry.label) return toolNode;
+	return tui.jsx("row", {
+		key: entry.id,
+		gap: "sm",
+		align: "center",
+		children: [
+			tui.jsx("text", {
+				key: "scope",
+				spans: [{ s: "muted", t: entry.label }],
+				wrap: "none",
+			}),
+			toolNode,
+		],
+	});
 }
 
 /**
- * Build the tray for one display binding.
- *
- * `options.widgetKey` names the host widget; `options.cardComponent` is read at
- * render time, so a component registered after this tray exists is still used.
+ * Build the reactive active-tool tray for one display binding.
  */
 export function createActiveToolTray(getUi, current, options = {}) {
 	const widgetKey = options.widgetKey ?? "herd-tools";
-	const cardComponent = options.cardComponent ?? (() => null);
+	const resolveTui = typeof options.tui === "function"
+		? options.tui
+		: () => options.tui ?? getHostTui();
 	const entries = new Map();
 	let mounted = false;
-	let hostTui = null;
-	let hostTheme = null;
-	let activeWidget = null;
-	let tick = 0;
+	let hostUi = null;
+	let revision = null;
+	let version = 0;
 
-	function entryKey(source, toolCallId, toolName) {
+	function bump() {
+		version += 1;
+		if (revision) revision.set(version);
+		hostUi?.requestRender?.();
+	}
+
+	function entryKey(toolCallId, toolName) {
 		return typeof toolCallId === "string" && toolCallId !== "" ? toolCallId : `name:${toolName ?? "tool"}`;
 	}
 
@@ -82,76 +102,24 @@ export function createActiveToolTray(getUi, current, options = {}) {
 		return count;
 	}
 
-	function disposeCard(entry) {
-		try {
-			entry.card?.seal?.();
-			entry.card?.dispose?.();
-		} catch {
-			// Disposing a visual card must never break tool delivery.
+	function buildWidget(ui) {
+		hostUi = ui ?? null;
+		const tui = resolveTui();
+		if (typeof tui?.jsx !== "function") return undefined;
+		if (!revision && typeof tui.signal === "function") {
+			revision = tui.signal(version);
 		}
-		entry.card = null;
-	}
-
-	function ensureCard(entry) {
-		const Card = cardComponent();
-		if (entry.card || !Card || !hostTui) return entry.card;
-		const card = buildToolCard(Card, entry, hostTui);
-		if (entry.partialResult) card.updateResult(entry.partialResult, true, entry.toolCallId);
-		entry.card = card;
-		return card;
-	}
-
-	function renderRow(entry, width, frame) {
-		const safeWidth = Math.max(1, width);
-		const tag = entry.label ? ` ${entry.label} ` : " ";
-		const styledTag = entry.label && hostTheme?.fg ? ` ${hostTheme.fg("muted", entry.label)} ` : tag;
-		const card = ensureCard(entry);
-		if (card) {
-			const innerWidth = Math.max(8, safeWidth - tag.length);
-			card.setTranscriptAllocation?.(1, frame);
-			const lines = card.render(innerWidth);
-			const first = Array.isArray(lines) && lines.length > 0 ? lines[0] : "";
-			if (first) return `${styledTag}${first}`;
-		}
-		const line = ` ${formatFallbackLine(entry, frame.now)}`;
-		return line.length > safeWidth ? `${line.slice(0, Math.max(1, safeWidth - 1))}…` : line;
-	}
-
-	function buildWidget(tui, theme) {
-		const previous = activeWidget;
-		activeWidget = null;
-		previous?.dispose?.();
-		hostTui = tui;
-		hostTheme = theme;
-		const clock = setInterval(() => hostTui?.requestRender?.(), 250);
-		clock.unref?.();
-		const widget = {
-			render(width) {
-				tick += 1;
-				const frame = { tick, now: performance.now() };
-				const rows = [];
-				for (const map of entries.values()) {
-					for (const entry of map.values()) rows.push(renderRow(entry, width, frame));
+		return () => {
+			revision?.();
+			const children = [];
+			for (const map of entries.values()) {
+				for (const entry of map.values()) {
+					children.push(renderEntryNode(tui, entry));
 				}
-				return rows;
-			},
-			invalidate() {
-				for (const map of entries.values()) {
-					for (const entry of map.values()) entry.card?.invalidate?.();
-				}
-			},
-			dispose() {
-				clearInterval(clock);
-				for (const map of entries.values()) {
-					for (const entry of map.values()) disposeCard(entry);
-				}
-				if (activeWidget === widget) activeWidget = null;
-				hostTui = null;
-				hostTheme = null;
-			},
+			}
+			if (children.length === 0) return undefined;
+			return tui.jsx("col", { key: widgetKey, children });
 		};
-		activeWidget = widget;
-		return widget;
 	}
 
 	function syncWidget() {
@@ -161,9 +129,7 @@ export function createActiveToolTray(getUi, current, options = {}) {
 		if (count === 0) {
 			if (!mounted) return;
 			mounted = false;
-			const widget = activeWidget;
-			activeWidget = null;
-			widget?.dispose?.();
+			hostUi = null;
 			try {
 				ui.setWidget(widgetKey, undefined);
 			} catch (error) {
@@ -172,36 +138,39 @@ export function createActiveToolTray(getUi, current, options = {}) {
 			return;
 		}
 		if (!mounted) {
+			const tui = resolveTui();
+			if (typeof tui?.jsx !== "function") return;
 			mounted = true;
 			try {
 				ui.setWidget(widgetKey, buildWidget, { placement: "aboveEditor" });
 			} catch (error) {
 				mounted = false;
+				hostUi = null;
 				record("fork", error, { phase: "child-display" });
 			}
 			return;
 		}
-		hostTui?.requestRender?.();
+		bump();
 	}
 
 	return {
 		start(source, label, session, event) {
 			const map = mapFor(source, true);
-			const key = entryKey(source, event.toolCallId, event.toolName);
-			const previous = map.get(key);
-			if (previous) disposeCard(previous);
+			const key = entryKey(event.toolCallId, event.toolName);
+			const definition = resolveTool(session, event.toolName);
 			const entry = {
+				id: `${label ?? "root"}:${key}`,
 				label,
 				toolCallId: event.toolCallId,
 				toolName: event.toolName,
 				args: event.args,
-				definition: resolveTool(session, event.toolName),
+				definition,
+				title: definition?.label ?? event.toolName ?? "tool",
+				target: summarizeToolArgs(event.toolName, event.args),
 				builtIn: isBuiltInTool(session, event.toolName),
 				cwd: resolveCwd(session),
-				startedAt: performance.now(),
 				partialResult: null,
 				partialText: "",
-				card: null,
 			};
 			map.set(key, entry);
 			syncWidget();
@@ -209,22 +178,17 @@ export function createActiveToolTray(getUi, current, options = {}) {
 		update(source, event) {
 			const map = mapFor(source);
 			if (!map) return;
-			const entry = map.get(entryKey(source, event.toolCallId, event.toolName));
+			const entry = map.get(entryKey(event.toolCallId, event.toolName));
 			if (!entry) return;
 			entry.partialResult = event.partialResult ?? null;
-			const text = textBlocks(event.partialResult?.content, "text", "text").split("\n", 1)[0]?.trim() ?? "";
-			entry.partialText = text;
-			if (entry.card && entry.partialResult) {
-				entry.card.updateResult(entry.partialResult, true, entry.toolCallId);
-			}
+			entry.partialText = textBlocks(event.partialResult?.content, "text", "text").split("\n", 1)[0]?.trim() ?? "";
 			syncWidget();
 		},
 		end(source, event) {
 			const map = mapFor(source);
-			const key = entryKey(source, event.toolCallId, event.toolName);
+			const key = entryKey(event.toolCallId, event.toolName);
 			const entry = map?.get(key) ?? null;
 			if (entry) {
-				disposeCard(entry);
 				map.delete(key);
 				if (map.size === 0) entries.delete(source);
 				syncWidget();
@@ -234,9 +198,20 @@ export function createActiveToolTray(getUi, current, options = {}) {
 		clearSource(source) {
 			const map = mapFor(source);
 			if (!map) return;
-			for (const entry of map.values()) disposeCard(entry);
 			entries.delete(source);
 			syncWidget();
+		},
+		clearAll(uiOverride = null) {
+			entries.clear();
+			if (!mounted) return;
+			mounted = false;
+			const ui = uiOverride ?? getUi();
+			hostUi = null;
+			try {
+				ui?.setWidget?.(widgetKey, undefined);
+			} catch (error) {
+				record("fork", error, { phase: "child-display" });
+			}
 		},
 		get activeCount() {
 			return totalCount();

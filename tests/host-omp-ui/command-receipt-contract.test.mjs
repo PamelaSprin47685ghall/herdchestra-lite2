@@ -258,31 +258,21 @@ describe("browser-shaped draft frames and real terminal writes", () => {
 		});
 	});
 
-	test("a captured editor that only exposes setDraft is written and verified", async () => {
-		const { createBridgeEditorClass } = await import("../../host-omp-ui/src/host/tui-fence.mjs");
-		class DraftOnly {
-			constructor() {
-				this.text = "";
-			}
-			setDraft(text) {
-				this.text = text;
-			}
-			getText() {
-				return this.text;
-			}
-		}
-		const BridgeEditor = createBridgeEditorClass(DraftOnly);
-		const editor = new BridgeEditor({ draft() {} });
-		expect(editor.applyRemoteDraft({ text: "终端同步" })).toBe(true);
-		expect(editor.getText()).toBe("终端同步");
+	test("bindComposerBridge writes and verifies remote drafts against a live composer", async () => {
+		const { bindComposerBridge } = await import("../../host-omp-ui/src/host/tui-fence.mjs");
+		let text = "";
+		const composer = {
+			text: () => text,
+			setText(next) {
+				text = next;
+			},
+		};
+		const binding = bindComposerBridge({ composer, bridge: { draft() {} } });
+		expect(binding.applyRemoteDraft({ text: "终端同步" })).toBe(true);
+		expect(binding.getText()).toBe("终端同步");
+		binding.dispose();
 
-		class Inert {
-			getText() {
-				return "";
-			}
-		}
-		const InertEditor = new (createBridgeEditorClass(Inert))({ draft() {} });
-		expect(InertEditor.applyRemoteDraft({ text: "终端同步" })).toBe(false);
+		expect(bindComposerBridge({ composer: { text: () => "" }, bridge: { draft() {} } })).toBeNull();
 	});
 });
 

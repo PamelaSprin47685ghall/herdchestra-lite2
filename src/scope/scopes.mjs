@@ -49,8 +49,8 @@ export function createScopes({ forkWiring }) {
 				(forkId) => forkOf(current, forkId)?.upscopeId === id,
 			);
 		},
-		activity: (lastOwnerId, rootBusy, clock, goal) => {
-			const current = ledger();
+		activity: (lastOwnerId, rootBusy, clock, goal, explicitLedger = null) => {
+			const current = explicitLedger ?? ledger();
 			return current ? scopeActivity(current, lastOwnerId, rootBusy, clock, goal) : "";
 		},
 		record: (messages, options) => renderChildRecord(messages, options),

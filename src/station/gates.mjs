@@ -355,8 +355,9 @@ function onSessionStop(station, ctx, evidence = null) {
 
   function onSessionSwitch(station, event, ctx) {
   	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return;
-  	clearPendingRootRewind(station);
-  	// The destination session restores its own modes; this process's mirror is
+    	clearPendingRootRewind(station);
+    	station.resetTurnTerminated?.();
+    	// The destination session restores its own modes; this process's mirror is
   	// stale until the host reports the new state.
   	station.resetGoalFallbackState?.();
   	station.syncOfficialGoalState(null, false);
@@ -370,8 +371,9 @@ function onSessionStop(station, ctx, evidence = null) {
 
 function onSessionCompact(station, ctx) {
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return;
-	clearPendingRootRewind(station);
-	truncateForHostBoundary(station.state);
+  	clearPendingRootRewind(station);
+  	station.resetTurnTerminated?.();
+  	truncateForHostBoundary(station.state);
 	station.markHostBoundaryCurrent(station.contextMessages());
 	station.resetDirectoryBaseline?.();
 	station.resetUsageWatermark();
@@ -402,6 +404,7 @@ function onBeforeAgentStart(station, event, ctx) {
 	const result = promptChanged ? { systemPrompt: prompt } : undefined;
 	if (policy === READ_ONLY_SUBAGENT) return result;
 	station.consumeRewoundTurn?.();
+	station.resetTurnTerminated?.();
 	const contextMessages = station.contextMessages();
 	// The host selects the provider model before it calls the context hook.
 	station.noteHostBoundary(contextMessages);

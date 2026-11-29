@@ -4,7 +4,7 @@
 // user input, and this keeps the fence available from the first frame.
 import { wireUiExtension } from "./activation/index.mjs";
 import { record } from "./host/diagnostics.mjs";
-import { installComposerCapture, loadTuiModules, setRealCustomEditor } from "./host/tui-fence.mjs";
+import { installInteractiveModeCapture, loadTuiModules } from "./host/tui-fence.mjs";
 
 export function activate(pi, env = {}) {
 	pi.registerMessageRenderer("herd-ui/noop", () => undefined);
@@ -12,10 +12,11 @@ export function activate(pi, env = {}) {
 	void (async () => {
 		try {
 			const modules = await loadTuiModules(pi);
-			if (modules?.CustomEditor) setRealCustomEditor(modules.CustomEditor);
-			if (modules?.Composer) installComposerCapture({ ComposerClass: modules.Composer });
+			if (modules?.InteractiveMode) {
+				installInteractiveModeCapture({ InteractiveModeClass: modules.InteractiveMode });
+			}
 		} catch (error) {
-			record("composer-capture", error);
+			record("mode-capture", error);
 		}
 	})();
 }

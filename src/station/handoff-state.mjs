@@ -34,6 +34,9 @@ export function finishRewind(station, { rebaseAnchor = false } = {}) {
 	station.clearHostBoundaryScan?.();
 	station.resetDirectoryBaseline?.();
 	station.resetUsageWatermark?.();
+	// The Option 1A turn latch dies with the turn it terminated: a rewind is a
+	// hard boundary, so the reborn generation starts unlatched.
+	station.resetTurnTerminated?.();
 	if (rebaseAnchor && typeof station.anchor?.rebase === "function") {
 		station.anchor.rebase();
 	} else {

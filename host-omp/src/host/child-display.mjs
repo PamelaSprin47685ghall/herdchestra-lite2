@@ -14,7 +14,6 @@ import { getHostTui } from "./tui-runtime.mjs";
 import {
 	stripToolCalls,
 	textBlocks,
-	formatFallbackLine,
 	assistantParts,
 	updateAssistantStream,
 	finalizeAssistantStream,
@@ -41,11 +40,6 @@ import { getProcessRegistry } from "./process-registry.mjs";
 const transcript = getProcessRegistry().transcriptListeners(() => new WeakMap());
 // One stable identity: the host detach only clears the slot it installed.
 const SUPPRESS_APPROVAL_PREVIEW = () => Promise.resolve();
-let toolCardCtor = null;
-
-export function registerToolCardComponent(Component) {
-	toolCardCtor = typeof Component === "function" ? Component : null;
-}
 
 function stateFor(session) {
 	let state = transcript.get(session);
@@ -440,12 +434,14 @@ export function childDisplayFor(root, ui, options = {}) {
 		return state.display.port;
 	}
 	releaseApprovalPreviewSuppression(state.display);
+	state.display?.clearTray?.();
 	const binding = {
 		manager,
 		sessionId,
 		ui,
 		goalOf: typeof options.goalOf === "function" ? options.goalOf : null,
 		port: null,
+		clearTray: null,
 		approvalPreviewInstalled: false,
 		approvalPreviewDetach: null,
 	};
@@ -455,8 +451,9 @@ export function childDisplayFor(root, ui, options = {}) {
 	let rootWaits = 0;
 	const tray = createActiveToolTray(() => binding.ui, current, {
 		widgetKey: ACTIVE_TOOLS_WIDGET_KEY,
-		cardComponent: () => toolCardCtor,
+		tui: () => options.tui ?? getHostTui(),
 	});
+	binding.clearTray = () => tray.clearAll(binding.ui);
 	const suppressApprovalPreview = () => installApprovalPreviewSuppression(root, binding);
 	const arbiter = displayArbiter(state, tray, suppressApprovalPreview);
 	suppressApprovalPreview();
@@ -466,10 +463,10 @@ export function childDisplayFor(root, ui, options = {}) {
 	};
 	return binding.port = {
 		rootWait(delta) { rootWaits += delta; },
-		request(_ledger, ownerId) {
+		request(ledger, ownerId) {
 			if (!current() || typeof binding.ui?.setWorkingMessage !== "function") return;
 			lastOwnerId = ownerId ?? "root";
-			binding.ui.setWorkingMessage(() => current() ? scopes().activity(lastOwnerId, root.isStreaming === true && rootWaits === 0, undefined, binding.goalOf?.() === true) : "Working…");
+			binding.ui.setWorkingMessage(() => current() ? scopes().activity(lastOwnerId, root.isStreaming === true && rootWaits === 0, undefined, binding.goalOf?.() === true, ledger) : "Working…");
 		},
 		attach(id, child) {
 			const unsubscribe = child.subscribe((event) => {

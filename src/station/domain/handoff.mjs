@@ -65,7 +65,6 @@ export function decideScopeReturn({
 	unreceived = 0,
 	relay = null,
 	canRewindRoot = true,
-	mixedToolCalls = false,
 	args = {},
 	callId = "",
 } = {}) {
@@ -76,10 +75,6 @@ export function decideScopeReturn({
 
 	const dafny = trimString(args?.dafny);
 	if (dafny === "") return { ok: false, code: "MISSING_DAFNY" };
-
-	if (mixedToolCalls === true) {
-		return { ok: false, code: "MIXED_RETURN_TOOL_CALLS" };
-	}
 
 	// Subscope (depth >= 1)
 	if (!isRoot) {

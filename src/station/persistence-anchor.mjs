@@ -99,6 +99,7 @@ export function createPersistenceAnchor({
 	const LEDGER_BASELINE_MIN_BYTES = 32 * 1024;
 	const LEDGER_BASELINE_MAX_DELTAS = 2048;
 	let rebased = false;
+	let retired = false;
 	const consumerId = {};
 	let consumerLedger = null;
 
@@ -299,6 +300,7 @@ export function createPersistenceAnchor({
 	let rebaseDuringPersist = false;
 
 	function persist() {
+		if (retired) return false;
 		if (persisting) {
 			// The outer append may synchronously notify callers. Defer their write
 			// until its baseline has been committed, rather than planning against
@@ -520,15 +522,26 @@ export function createPersistenceAnchor({
 	}
 
 	function rebase() {
+		if (retired) return;
 		resetBaselines();
 		rebased = true;
 		if (persisting) rebaseDuringPersist = true;
 		persist();
 	}
 
+	function retire() {
+		retired = true;
+		if (consumerLedger) {
+			dropConsumer(consumerLedger, consumerId);
+			consumerLedger = null;
+		}
+		resetBaselines();
+	}
+
 	return {
 		persist,
 		rebase,
+		retire,
 		needsRebase() {
 			return rebased;
 		},

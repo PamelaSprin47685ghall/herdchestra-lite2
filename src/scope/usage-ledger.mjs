@@ -436,6 +436,7 @@ export function createUsageLedger(options) {
 			const samples = [];
 			for (let index = branch.length - 1; index >= 0; index -= 1) {
 				const entry = branch[index];
+				if (entry?.type === "reset_boundary") break;
 				const usage = entryUsage(entry);
 				if (!usage) continue;
 				samples.push({ entry, usage, snap: usageSnapshot(usage) });

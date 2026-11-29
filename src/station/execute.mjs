@@ -10,12 +10,13 @@
 
 import { handleAbandonCall, handleForkCall, handleJoinCall, handleReturnCall } from "./fork-controls.mjs";
 import { processedOf } from "./domain/tool-call-ledger.mjs";
+import { errorResult } from "../tools/results.mjs";
 
 /**
  * The assistant message that carries this control call.
  *
- * Fork/join/return all need it: the first to know its depth, the last two to
- * refuse a call that is not last in its message.
+ * Fork/join/return all need it: fork reads its depth, join and return read the
+ * frame for their own gates.
  */
 function controlContext(station, frameId) {
 	// One lookup: `messageForToolCall` is the same `assistantForToolCall` call,
@@ -27,7 +28,20 @@ function controlContext(station, frameId) {
 function executeControl(station, toolCallId, direct, options = {}) {
 	const cached = processedOf(station).handledFor(toolCallId);
 	if (cached) return cached;
+	// Option 1A turn latch: once any `scope_return` landed `stopLoop` this turn,
+	// every later control call — in this js beat or a concurrent sibling beat of
+	// the same assistant message — is refused synchronously. The check sits
+	// after the idempotence cache so a double-dispatched call that was already
+	// accepted still replays its original verdict. The latch is reset only at
+	// turn boundaries (finishRewind / onBeforeAgentStart / session switch or
+	// compact), never in prepareRequest.
+	if (typeof station.isTurnTerminated === "function" && station.isTurnTerminated()) {
+		return errorResult("TURN_TERMINATED", "Turn already terminated by scope_return.");
+	}
 	const result = direct();
+	if (result?.details?.stopLoop === true) {
+		station.noteTurnTerminated?.();
+	}
 	// A retryable answer is not a final one: the ticket waits and calls again.
 	// Caching it here would make the wait loop read its own stale refusal.
 	const retry = typeof options.retryWhen === "function" && options.retryWhen(result);

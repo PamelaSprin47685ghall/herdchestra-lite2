@@ -1,106 +1,94 @@
-import { getLastCapture, subscribeComposerCapture } from "./capture.mjs";
+// Reactive surface watcher and TSP event router for omp 19.3's `Surface`.
+//
+// Constructs a dedicated `Reconciler(surface, "s:web", env, schedule)` without
+// touching `NativeBackend.start()`, keeping the local terminal renderer intact
+// while streaming exact TSP tuple diffs and JSON-safe overlay summaries to Web.
 
-export function attachSurfaceWatcher({ tui, composer, ReconcilerClass, onFrame, context } = {}) {
-	const Reconciler = typeof ReconcilerClass === "function" ? ReconcilerClass : FallbackReconciler;
-	let reconciler;
-	try {
-		reconciler = new Reconciler("s:web");
-	} catch {
-		// A broken deep import must not take the terminal down with it.
-		reconciler = new FallbackReconciler("s:web");
+function plainTitle(value) {
+	if (typeof value === "string" && value.trim()) return value.trim();
+	if (Array.isArray(value)) {
+		const joined = value
+			.map((part) => (typeof part === "string" ? part : part && typeof part === "object" ? String(part.t ?? part.text ?? "") : ""))
+			.join("")
+			.trim();
+		return joined || undefined;
 	}
-	let boundTui = tui ?? null;
-	let boundComposer = composer ?? null;
-	let unsubscribePaint = null;
-	let unsubscribeCapture = null;
-	let paintBound = false;
+	return undefined;
+}
+
+function nodeTitle(node, depth = 0) {
+	if (!node || depth > 2) return undefined;
+	const props = typeof node.props === "function" ? node.props() ?? {} : {};
+	const direct = plainTitle(props.title) ?? plainTitle(props.head) ?? plainTitle(props.label);
+	if (direct) return direct;
+	const children = typeof node.children === "function" ? node.children() : [];
+	for (const child of children) {
+		const found = nodeTitle(child, depth + 1);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+function summarizeLayerOverlays(surface, reconciler) {
+	const rawLayer = typeof surface?.layer === "function" ? surface.layer() : [];
+	if (!Array.isArray(rawLayer) || rawLayer.length === 0) return [];
+	const seen = new Set();
+	const out = [];
+	for (const [index, node] of rawLayer.entries()) {
+		if (!node || node.disposed) continue;
+		const props = typeof node.props === "function" ? node.props() ?? {} : {};
+		if (props.hidden === true) continue;
+		const wireId = reconciler?.idOf?.(node);
+		const nodeKey = typeof node.key === "function" ? node.key() : undefined;
+		const baseId =
+			(typeof wireId === "string" && wireId) ||
+			(typeof nodeKey === "string" && nodeKey) ||
+			`overlay-${index}`;
+		let id = baseId;
+		for (let suffix = 2; seen.has(id); suffix += 1) id = `${baseId}#${suffix}`;
+		seen.add(id);
+		const kind = typeof node.kind === "string" && node.kind ? node.kind : "overlay";
+		const title = nodeTitle(node);
+		out.push({ id, kind, ...(title ? { title } : {}) });
+	}
+	return out;
+}
+
+export function attachSurfaceWatcher({ surface, shell, ReconcilerClass, onFrame, env } = {}) {
+	if (!surface || typeof ReconcilerClass !== "function") return null;
+
+	let disposed = false;
 	let pendingTick = false;
 	let sequence = 0;
-	let disposed = false;
 	let lastOverlayKey = "";
+	let reconciler = null;
 
-	const makeContext = () => {
-		if (context) return context;
-		const columns = Number(boundTui?.terminal?.columns);
-		const rows = Number(boundTui?.terminal?.rows);
-		return {
-			cols: Number.isFinite(columns) && columns > 0 ? columns : 120,
-			rows: Number.isFinite(rows) && rows > 0 ? rows : 40,
-			dark: boundTui?.terminal?.appearance !== "light",
-			reduceMotion: false,
-			supports: () => true,
-			// `scroll` would ask the web renderer to scroll a document it owns; keep
-			// the frame vocabulary minimal since the SPA is not a terminal.
-			feature: () => false,
-		};
-	};
-
-	const visibleOverlays = (cx) => {
-		const entries = boundTui?.overlayStack ?? [];
-		const visible = [];
-		for (const [index, entry] of entries.entries()) {
-			if (!entry || entry.hidden || entry.options?.hidden) continue;
-			if (typeof entry.options?.visible === "function") {
-				try {
-					if (!entry.options.visible(cx.cols, cx.rows ?? 40)) continue;
-				} catch {
-					// A broken visibility predicate must not hide the live surface.
-				}
-			}
-			if (!entry.component) continue;
-			visible.push({ entry, index });
-		}
-		return visible;
-	};
-
-	// Overlay summaries cross a JSON boundary. The components themselves must
-	// never leave the process: they hold TUI/theme graphs and JSON.stringify
-	// either throws on cycles or ships megabytes to the browser.
-	const summarizeOverlays = (visible) => {
-		const seen = new Set();
-		return visible.map(({ entry, index }) => {
-			const component = entry.component;
-			const baseId =
-				(typeof component.debugId === "string" && component.debugId) ||
-				(typeof component.id === "string" && component.id) ||
-				`overlay-${index}`;
-			let id = baseId;
-			for (let suffix = 2; seen.has(id); suffix++) id = `${baseId}#${suffix}`;
-			seen.add(id);
-			const head = component.nativeOverlay?.head;
-			const title = typeof head === "string" ? head : undefined;
-			const kind = component.debugKind ?? component.constructor?.name ?? "component";
-			return { id, kind, ...(title ? { title } : {}) };
-		});
+	const nativeEnv = env ?? {
+		cols: () => {
+			const cols = Number(shell?.size?.()?.columns);
+			return Number.isFinite(cols) && cols > 0 ? cols : 120;
+		},
+		rows: () => {
+			const rows = Number(shell?.size?.()?.rows);
+			return Number.isFinite(rows) && rows > 0 ? rows : 40;
+		},
+		hasFeature: () => false,
 	};
 
 	const tick = () => {
-		if (disposed) return;
-		const latest = getLastCapture();
-		const composerNow =
-			boundComposer ?? (latest?.tui === boundTui || !boundTui ? latest?.composer ?? null : null);
-		if (composerNow?.started === false) return;
+		if (disposed || !reconciler) return;
 		try {
-			const cx = makeContext();
-			const surface = composerNow?.describeSurface ? composerNow.describeSurface(cx) : { main: [], dock: [] };
-			const visible = visibleOverlays(cx);
-			const overlays = summarizeOverlays(visible);
-			const ops = reconciler.reconcile(
-				{
-					main: surface.main ?? [],
-					dock: surface.dock ?? [],
-					layer: visible.map(({ entry }) => entry.component),
-				},
-				cx,
-			);
+			const frame = reconciler.reconcile();
+			const ops = Array.isArray(frame) ? frame : (frame?.ops ?? []);
+			const overlays = summarizeLayerOverlays(surface, reconciler);
 			const overlayKey = overlays.map((item) => `${item.id}:${item.kind}:${item.title ?? ""}`).join("|");
 			const overlaysChanged = overlayKey !== lastOverlayKey;
 			if (ops.length > 0 || overlaysChanged) {
 				lastOverlayKey = overlayKey;
-				onFrame?.({ sf: reconciler.surface ?? reconciler.id ?? "s:web", s: ++sequence, ops, overlays });
+				onFrame?.({ sf: "s:web", s: ++sequence, ops, overlays });
 			}
 		} catch {
-			// A malformed surface must not break the paint loop.
+			// A transient surface error must not tear down the terminal loop.
 		}
 	};
 
@@ -113,127 +101,65 @@ export function attachSurfaceWatcher({ tui, composer, ReconcilerClass, onFrame, 
 		});
 	};
 
-	const bindPaint = (nextTui) => {
-		if (!nextTui || typeof nextTui.addPaintListener !== "function") return false;
-		// Already bound: every capture would otherwise schedule a redundant
-		// microtask tick next to the paint listener's own tick.
-		if (nextTui === boundTui && paintBound) return false;
-		if (paintBound && typeof unsubscribePaint === "function") unsubscribePaint();
-		paintBound = false;
-		unsubscribePaint = null;
-		try {
-			const off = nextTui.addPaintListener(tick);
-			unsubscribePaint = typeof off === "function" ? off : null;
-		} catch {
-			return false;
-		}
-		paintBound = true;
-		boundTui = nextTui;
-		return true;
-	};
-
-	try {
-		bindPaint(boundTui);
-	} catch {
-		// A paint listener is an optimisation; the capture hook still ticks.
-	}
-	// The editor slot may publish the TUI before the composer's first frame.
-	// Follow new captures instead of pinning the watcher to a half-built host.
-	unsubscribeCapture = subscribeComposerCapture((capture) => {
-		if (disposed || !capture) return;
-		if (capture.composer && capture.composer !== boundComposer) {
-			boundComposer = capture.composer;
-			schedule();
-		}
-		if (capture.tui && bindPaint(capture.tui)) schedule();
-	});
-	if (!boundComposer) {
-		// A watcher created after the composer's last capture would otherwise
-		// wait for a change that may never come (deduplicated captures).
-		const initial = getLastCapture();
-		if (initial?.composer && (!boundTui || initial.tui === boundTui)) boundComposer = initial.composer;
-	}
-	if (boundComposer) schedule();
+	reconciler = new ReconcilerClass(surface, "s:web", nativeEnv, schedule);
+	schedule();
 
 	return {
 		reconciler,
 		tick,
 		dispose() {
+			if (disposed) return;
 			disposed = true;
-			if (typeof unsubscribePaint === "function") unsubscribePaint();
-			if (typeof unsubscribeCapture === "function") unsubscribeCapture();
+			reconciler?.dispose?.();
 		},
 	};
 }
 
-/**
- * Route one TSP event to the component that described the node, using the
- * exact `NativeUiEvent` shapes omp's native backend uses. The previous generic
- * `{ type, key, value, checked, text }` payload silently dropped selects,
- * toggles, actions and document edits.
- */
-export function routeSurfaceEvent({ reconciler, tui, event } = {}) {
-	if (!event || typeof event !== "object") return { ok: false };
-	if (event.ev === "raw_keys" || event.ev === "keys") {
-		if (typeof event.data !== "string" || typeof tui?.injectDebugInput !== "function") return { ok: false };
-		tui.injectDebugInput(event.data);
-		// Arrow keys move the autocomplete selection inside the editor; that
-		// path does not go through handleInput, so the mirrored completion
-		// state must be re-read here or the web highlight never moves.
-		const editor = getLastCapture()?.editor;
-		editor?.__herdPushCompletion?.();
-		clearTimeout(editor?.__herdCompletionTimer);
-		if (editor) editor.__herdCompletionTimer = setTimeout(() => editor.__herdPushCompletion?.({ fresh: true }), 180);
-		return { ok: true };
-	}
-	if (event.ev === "focus") {
-		const owners = reconciler?.owners?.(event.id) ?? [];
-		const component = owners.findLast((owner) => owner.handleInput && reconciler.focusTarget?.(owner) === event.id);
-		if (!component || typeof tui?.setFocus !== "function") return { ok: false };
-		tui.setFocus(component);
-		tui.requestRender?.();
-		return { ok: true };
-	}
-	const target = reconciler?.target?.(event.id);
-	if (!target?.component || typeof target.component.handleNativeEvent !== "function") return { ok: false };
-	const component = target.component;
-	const key = target.keypath ?? "";
-	const item = (id) => {
-		const raw = typeof id === "string" ? id : event.id;
-		if (raw.startsWith(`${event.id}/`) || raw.startsWith(`${event.id}.`) || !raw.includes(".")) {
-			return reconciler?.itemKey ? reconciler.itemKey(raw) : raw;
-		}
-		return raw;
-	};
-	let ui;
+function toUiEvent(event, key, resolveItem) {
 	switch (event.ev) {
-		case "toggle":
-			ui = { type: "toggle", key, collapsed: Boolean(event.collapsed) };
-			break;
+		case "toggle": {
+			const name = "open" in event ? event.item : event.key;
+			return {
+				type: "toggle",
+				key,
+				collapsed: "open" in event ? !event.open : Boolean(event.collapsed),
+				...(name === undefined ? {} : { item: name }),
+			};
+		}
 		case "select":
-			ui = { type: "select", key, item: item(event.item) };
-			break;
+			return { type: "select", key, item: resolveItem(event.item ?? event.id) };
 		case "activate":
-			ui = { type: "activate", key, item: item(event.item) };
-			break;
+			return { type: "activate", key, item: resolveItem(event.item ?? event.id) };
 		case "action":
-			ui = {
+			return {
 				type: "action",
 				key,
 				act: String(event.act ?? ""),
-				value: event.value,
 				mods: Array.isArray(event.mods) ? event.mods : [],
+				...(event.value === undefined ? {} : { value: event.value }),
+				...(event.checked === undefined ? {} : { checked: event.checked }),
 			};
-			break;
 		case "change":
-			if (typeof event.text === "string") {
-				ui = { type: "docChange", key, text: event.text };
-			} else {
-				ui = { type: "change", key, item: item(event.item), value: event.value ?? null };
-			}
-			break;
+			if (typeof event.text === "string") return { type: "docChange", key, text: event.text };
+			return "item" in event
+				? { type: "change", key, item: resolveItem(event.item), value: event.value ?? null }
+				: { type: "change", key, value: event.value ?? null };
+		case "comment":
+			return typeof event.comment === "string"
+				? { type: "commentNote", key, comment: event.comment, note: String(event.note ?? "") }
+				: {
+						type: "comment",
+						key,
+						quote: String(event.quote ?? ""),
+						at: Number(event.at ?? 0),
+						note: String(event.note ?? ""),
+					};
+		case "uncomment":
+			return { type: "uncomment", key, comment: String(event.comment ?? "") };
+		case "editing":
+			return { type: "editing", key, on: Boolean(event.on) };
 		case "edit":
-			ui = {
+			return {
 				type: "edit",
 				key,
 				from: Number(event.from ?? 0),
@@ -242,77 +168,129 @@ export function routeSurfaceEvent({ reconciler, tui, event } = {}) {
 				cursor: Number(event.cursor ?? 0),
 				len: Number(event.len ?? 0),
 			};
-			break;
 		case "undo":
-			ui = { type: "undo", key };
-			break;
-		case "comment":
-			ui =
-				typeof event.comment === "string"
-					? { type: "commentNote", key, comment: event.comment, note: String(event.note ?? "") }
-					: {
-							type: "comment",
-							key,
-							quote: String(event.quote ?? ""),
-							at: Number(event.at ?? 0),
-							note: String(event.note ?? ""),
-						};
-			break;
-		case "uncomment":
-			ui = { type: "uncomment", key, comment: String(event.comment ?? "") };
-			break;
+			return { type: "undo", key };
 		case "send":
-			if (typeof event.text !== "string") return { ok: false };
-			if (reconciler.focusTarget?.(component) !== event.id) return { ok: false };
-			ui = { type: "send", key, text: event.text };
-			break;
+			return { type: "send", key, text: String(event.text ?? "") };
+		case "focus":
+			return { type: "focus", key };
 		default:
-			return { ok: false };
-	}
-	component.handleNativeEvent(ui);
-	tui?.requestRender?.();
-	return { ok: true };
-}
-
-export class FallbackReconciler {
-	constructor(id = "s:web") {
-		this.id = id;
-	}
-
-	reconcile(regions) {
-		return [{ op: "set", id: "surface", props: { snapshot: describeValue(regions, "surface") } }];
-	}
-
-	target() {
-		return null;
-	}
-
-	focusTarget() {
-		return null;
+			return null;
 	}
 }
 
-function describeValue(value, id, depth = 0, seen = new Set()) {
-	if (value == null || typeof value !== "object") return { id, text: value == null ? "" : String(value) };
-	if (depth > 6 || seen.has(value)) return { id, text: value.constructor?.name ?? "component" };
-	seen.add(value);
-	if (typeof value.describe === "function") {
-		try {
-			return describeValue(
-				value.describe({ cols: 120, dark: true, reduceMotion: false, supports: () => true, feature: () => true }),
-				id,
-				depth + 1,
-				seen,
-			);
-		} catch {
-			return { id, text: value.constructor?.name ?? "component" };
+function resolveFocusPath(surface, reconciler, dispatch) {
+	const focused = surface?.focused?.();
+	if (!focused) return [];
+	const id = reconciler?.idOf?.(focused);
+	const described = id === undefined ? null : reconciler?.resolve?.({ id });
+	if (described) return described;
+	if (typeof dispatch?.pathTo === "function") {
+		for (const roots of [surface.layer?.() ?? [], surface.dock?.() ?? [], surface.main?.() ?? []]) {
+			const path = dispatch.pathTo(roots, focused);
+			if (path.length > 0) return path;
 		}
 	}
-	const children = Array.isArray(value.children) ? value.children : Array.isArray(value) ? value : [];
-	return {
-		id: typeof value.id === "string" ? value.id : id,
-		text: typeof value.text === "string" ? value.text : typeof value.kind === "string" ? value.kind : "",
-		props: { kind: value.kind ?? value.type ?? null },
-		children: children.map((child, index) => describeValue(child, `${id}.${index}`, depth + 1, seen)),
+	return [focused];
+}
+
+function deliverInputFallback(inputEvent, surface, shell, reconciler, dispatch) {
+	const path = resolveFocusPath(surface, reconciler, dispatch);
+	const focused = path.at(-1);
+	const pageRows = Math.max(1, (Number(shell?.size?.()?.rows) || 24) - 2);
+	const wctx = () =>
+		dispatch.widgetContext?.(path, {
+			focus: (next) => surface?.focus?.(next),
+			pageRows,
+		});
+	if (inputEvent.type === "key") {
+		if (dispatch.bubbleKey?.(path, inputEvent.key)) return;
+		if (focused && dispatch.widgetFor?.(focused)?.key?.(focused, inputEvent.key, wctx())) return;
+	} else if (inputEvent.type === "paste") {
+		if (dispatch.bubblePaste?.(path, inputEvent.paste)) return;
+		if (focused) dispatch.widgetFor?.(focused)?.paste?.(focused, inputEvent.paste, wctx());
+	}
+}
+
+/**
+ * Route one Web TSP event or raw key sequence into omp 19.3's reactive Surface.
+ */
+export function routeSurfaceEvent({
+	reconciler,
+	shell,
+	surface,
+	dispatch,
+	reactive,
+	onAfterInput,
+	event,
+} = {}) {
+	if (!event || typeof event !== "object") return { ok: false };
+	const runBatch = typeof reactive?.batch === "function" ? reactive.batch : (fn) => fn();
+
+	if (event.ev === "raw_keys" || event.ev === "keys") {
+		if (typeof event.data !== "string" || !event.data) return { ok: false };
+		if (typeof dispatch?.decodeInput !== "function") return { ok: false };
+		const canShellInput = typeof shell?.input === "function";
+		if (!canShellInput && !surface) return { ok: false };
+		const decoded = dispatch.decodeInput(event.data);
+		runBatch(() => {
+			for (const inputEvent of decoded) {
+				if (canShellInput) shell.input(inputEvent);
+				else deliverInputFallback(inputEvent, surface, shell, reconciler, dispatch);
+			}
+		});
+		onAfterInput?.();
+		return { ok: true };
+	}
+
+	if (typeof event.id !== "string" || !event.id) return { ok: false };
+	const path = reconciler?.resolve?.({ id: event.id });
+	if (!Array.isArray(path) || path.length === 0) return { ok: false };
+	if (typeof dispatch?.bubbleEvent !== "function") return { ok: false };
+
+	if (event.ev === "send") {
+		const field = path.at(-1);
+		if (!field || (field.kind !== "editor" && field.kind !== "input")) return { ok: false };
+		const props = typeof field.props === "function" ? field.props() ?? {} : {};
+		if (
+			props.sendable !== true ||
+			props.readonly ||
+			props.hidden ||
+			props.disabled === true ||
+			typeof event.text !== "string" ||
+			event.text.trim() === ""
+		) {
+			return { ok: false };
+		}
+	}
+
+	const key = typeof dispatch.keypathOf === "function" ? dispatch.keypathOf(path) : "";
+	const resolveItem = (rawItem) => {
+		const raw = typeof rawItem === "string" ? rawItem : event.id;
+		return typeof reconciler?.itemKey === "function" ? reconciler.itemKey(event.id, raw) : raw;
 	};
+	const ui = toUiEvent(event, key, resolveItem);
+	if (!ui) return { ok: false };
+
+	runBatch(() => {
+		const field = path.at(-1);
+		const selection = field?.fieldSelection;
+		if (selection && selection.anchor !== null && (ui.type === "edit" || ui.type === "undo")) {
+			const props = typeof field.props === "function" ? field.props() ?? {} : {};
+			const text = typeof props.text === "string" ? props.text : "";
+			if (ui.type === "undo" || ui.len === text.length) selection.anchor = null;
+		}
+		const handled = dispatch.bubbleEvent(path, ui);
+		if (!handled && ui.type === "focus" && typeof surface?.focus === "function") {
+			const focusPath = resolveFocusPath(surface, reconciler, dispatch);
+			const modal = focusPath.findLast((node) => {
+				if (node?.kind !== "overlay") return false;
+				const props = typeof node.props === "function" ? node.props() ?? {} : {};
+				return props.modal === true && !props.hidden;
+			});
+			if (!modal || path.includes(modal)) surface.focus(field);
+		}
+	});
+	onAfterInput?.();
+	return { ok: true };
 }

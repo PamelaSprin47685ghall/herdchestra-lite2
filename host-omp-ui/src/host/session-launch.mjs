@@ -16,7 +16,7 @@ import {
 	removeLaunchContext,
 } from "./launch-context.mjs";
 import { executeTmuxLaunch } from "./tmux-launch.mjs";
-import { attachSurfaceWatcher, FallbackReconciler, getLastCapture, loadTuiModules } from "./tui-fence.mjs";
+import { attachSurfaceWatcher, getLastCapture, loadTuiModules } from "./tui-fence.mjs";
 
 function launchContextDirectory() {
 	return join(process.env.XDG_RUNTIME_DIR || join(homedir(), ".omp", "run"), "herd-omp-ui", "launch");
@@ -173,18 +173,20 @@ export function createShutdownHandler({ ctx, pi, record }) {
 export async function ensureSurfaceWatcher(runtimeRef) {
 	if (!runtimeRef || runtimeRef.disposed || runtimeRef.watcher) return;
 	const capture = runtimeRef.capture ?? getLastCapture();
-	if (!capture?.tui) return;
+	const surface = capture?.surface ?? capture?.shell?.surface ?? null;
+	if (!surface) return;
 	const modules = runtimeRef.modules ?? (await loadTuiModules(runtimeRef.pi));
 	// Loading modules yields: shutdown or another capture may have won meanwhile.
 	if (runtimeRef.disposed || runtimeRef.watcher) return;
-	const ReconcilerClass = modules?.Reconciler ?? FallbackReconciler;
-	if (!ReconcilerClass) return;
+	runtimeRef.modules = modules;
+	if (typeof modules?.Reconciler !== "function") return;
 	const watcher = attachSurfaceWatcher({
-		tui: capture.tui,
-		composer: capture.composer,
-		ReconcilerClass,
+		surface,
+		shell: capture?.shell ?? null,
+		ReconcilerClass: modules.Reconciler,
 		onFrame: (frame) => runtimeRef.station.onSurfaceFrame?.(frame),
 	});
+	if (!watcher) return;
 	runtimeRef.reconciler = watcher.reconciler;
 	runtimeRef.watcher = watcher;
 	if (runtimeRef.fence) {

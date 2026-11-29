@@ -35,7 +35,7 @@ function stateStamp(station) {
 }
 
 function checkState(station, stamp) {
-	if (station.state !== stamp.state || station.state?.epoch !== stamp.epoch) {
+	if (station.retired === true || station.state !== stamp.state || station.state?.epoch !== stamp.epoch) {
 		throw failure("CONTEXT_PREPARATION_STALE", "The station state changed while the request was being prepared.");
 	}
 }

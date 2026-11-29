@@ -83,6 +83,7 @@ export function createEngine({ host = {}, tickets = {}, env = process.env, prici
 		peekStation,
 		isReadOnlySubagent,
 		hasStation: (ctx) => registry.hasStation(ctx),
+		resetSession: (ctx) => registry.resetSession(ctx),
 		userAbort,
 		tools: createTools({ stationFor: (ctx) => registry.stationFor(ctx), tickets }),
 		scopes,

@@ -243,6 +243,11 @@ export function createBeat({ signal = null } = {}) {
 
 		waitForWork: waitForLiveWork,
 
+		/** True while any registered op (work or park) has not settled. */
+		hasInFlightOps() {
+			return [...ops.values()].some((op) => !op.done);
+		},
+
 		dispose() {
 			detach?.();
 			detach = null;

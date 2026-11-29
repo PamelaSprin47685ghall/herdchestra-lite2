@@ -106,7 +106,16 @@ export function attachBaseForkPorts(station, wiring, options = {}) {
 	}
 	const process = processOf(owner, registry);
 	const existing = statesOf(owner)?.get(station);
-	if (existing) return existing;
+	if (existing) {
+		// A station first attached before the host bound the child's agent id is a
+		// root in name only. The identity arrives once, on refresh; upgrade in
+		// place instead of leaving the child a root for the rest of its life.
+		if (existing.identity == null && identity) {
+			bindForkPorts(station, { registry: existing.registry, ledger: existing.ledger, identity });
+			existing.identity = identity;
+		}
+		return existing;
+	}
 
 	const conversationKey = options.conversationKey ?? null;
 	const restored = station.state?.brackets ?? null;
@@ -191,8 +200,17 @@ function spawnPortFor(station, base, binder, options, wiring, process) {
 
 export function bindHostForkPorts(station, wiring, options = {}) {
 	const states = statesOf(wiring);
+	const hostIdentity =
+		options?.identity && typeof options.identity === "object" ? options.identity : null;
 	let base = states?.get(station);
-	if (!base) base = attachBaseForkPorts(station, wiring, options);
+	if (!base) {
+		base = attachBaseForkPorts(station, wiring, options);
+	} else if (base.identity == null && hostIdentity) {
+		// The same one-time upgrade as the base attach, for a station whose host
+		// stage is the first moment the fork identity becomes known.
+		bindForkPorts(station, { registry: base.registry, ledger: base.ledger, identity: hostIdentity });
+		base.identity = hostIdentity;
+	}
 	base = states?.get(station) ?? base;
 	const process = processOf(wiring, base?.registry ?? null);
 

@@ -241,6 +241,9 @@ export class SessionStation {
 		// the second entry sees the same answer and the branch is charged once.
 		this.toolCallLedger = createToolCallLedger();
 		this.nudged = new WeakSet();
+		// Transient Option 1A turn latch: set the moment any `scope_return` result
+		// carries `stopLoop: true`, reset only at turn boundaries. Never persisted.
+		this.terminatedTurn = false;
 		this.lastError = null;
 		// One boundary cache: the keyed scan and the per-leaf projection. The
 		// kernel owns the fields; the station owns when they are read and dropped.
@@ -269,6 +272,8 @@ export class SessionStation {
 		const forkWiring = stationRegistry?.forkWiring?.() ?? null;
 		this.forkWiring = forkWiring;
 		const key = (this.host?.session?.conversationKey ?? conversationKeyOf)(manager ?? null);
+		this.conversationKey = key;
+		this.retired = false;
 		const indexed =
 			forkWiring && key !== null
 				? ((this.host?.fork?.ledgerFor ?? ledgerFor)(forkWiring.registry, key) ?? null)
@@ -647,7 +652,26 @@ export class SessionStation {
 
 	// -- Persistence ---------------------------------------------------------
 
+	retire() {
+		if (this.retired) return false;
+		this.retired = true;
+		this.anchor?.retire?.();
+		this.abandonRequestSample?.();
+		this.resetTurnTerminated?.();
+		this.clearRootRewind?.();
+		this.resetGoalFallbackState?.();
+		if (this.state?.relay && typeof this.state.relay === "object") {
+			this.state.relay = { ...this.state.relay, pendingRewind: null };
+		}
+		return true;
+	}
+
 	persist() {
+		if (this.retired) return false;
+		if (this.manager && this.conversationKey != null) {
+			const current = (this.host?.session?.conversationKey ?? conversationKeyOf)(this.manager);
+			if (current !== this.conversationKey) return false;
+		}
 		// A false answer is a lost state write, not "nothing to do": the anchor
 		// returns true when there was nothing owed.
 		return this.anchor.persist();
@@ -935,6 +959,38 @@ export class SessionStation {
 	 */
 	forkRegistry() {
 		return this.forkWaitPort?.()?.registry ?? this.forkWiring?.registry ?? null;
+	}
+
+	// Transient turn latch (Option 1A). Pure synchronous, never persisted.
+	noteTurnTerminated() {
+		this.terminatedTurn = true;
+	}
+
+	isTurnTerminated() {
+		return this.terminatedTurn === true;
+	}
+
+	resetTurnTerminated() {
+		this.terminatedTurn = false;
+	}
+
+	/**
+	 * A live, side-effect-free state view for the js sandbox: same projection
+	 * inputs as `projectionFor` but never stages directory metadata, so reading
+	 * `state` mid-beat cannot corrupt the printed-tree baseline timing.
+	 */
+	liveState(ctx) {
+		const snapshot = this.capabilitySnapshot(ctx);
+		return project(snapshot).state;
+	}
+
+	/**
+	 * Seed the capability baseline a forked child inherits from its upscope, so
+	 * its first receipt prints the `> delete api.<x>` edges the narrowing
+	 * actually performs. Synchronous and idempotent.
+	 */
+	seedCapKeys(keys) {
+		if (Array.isArray(keys)) this.projectionState().lastCapKeys = [...keys];
 	}
 
 	/** The frozen projection for this beat. */
@@ -1699,6 +1755,10 @@ export class SessionStation {
 			canStop: this.state.relay?.canStop === true,
 			herdSkill: true,
 			capSig: projection.signature,
+			// Non-text metadata for fork seeding: a child spawned under this branch
+			// inherits these keys as its baseline (`> delete api.<x>` transitions).
+			// Never rendered into the receipt text, so prefix bytes never change.
+			capKeys: [...projection.tools],
 		};
 	}
 

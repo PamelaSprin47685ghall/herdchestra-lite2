@@ -10,7 +10,7 @@ import { wireExtension, installCapture } from "./activation/index.mjs";
 import { installStatus } from "./host/status.mjs";
 import { loadPricingCatalog } from "./host/pricing.mjs";
 import { total as diagnosticsTotal } from "./host/diagnostics.mjs";
-import { CHILD_ACTIVITY_TYPE, registerToolCardComponent, renderChildActivity } from "./host/child-display.mjs";
+import { CHILD_ACTIVITY_TYPE, renderChildActivity } from "./host/child-display.mjs";
 import { getHostTui } from "./host/tui-runtime.mjs";
 
 export async function activate(pi, env = process.env) {
@@ -27,12 +27,6 @@ export async function activate(pi, env = process.env) {
 		});
 		pi.registerMessageRenderer(CHILD_ACTIVITY_TYPE, (message, options, theme) =>
 			renderChildActivity(message, options, theme, tui));
-		try {
-			const { ToolExecutionComponent } = await import("@oh-my-pi/pi-tui/chat/tool-execution");
-			registerToolCardComponent(ToolExecutionComponent);
-		} catch {
-			// A host without the standalone card export keeps completed tools on the native event path.
-		}
 	}
 	// Resolve the builtin at the extension entry so compiled omp can bind its
 	// embedded module rather than resolving from a transitive helper. The

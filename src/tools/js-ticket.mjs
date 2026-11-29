@@ -164,10 +164,11 @@ function unwrapResult(res) {
  * - `halted`: once `scope_return` lands a stopLoop result the turn is over.
  *   Every later `api.*` call throws, even inside a `try/catch` the model
  *   wrote around the return — catching the refusal cannot resurrect the turn.
- * - `scope_return` exclusivity: calling it after any non-return api call in
- *   the same execution throws `MIXED_RETURN_TOOL_CALLS`, mirroring the
- *   station's native-batch rule. A failed validation does not poison retries:
- *   only calls other than `scope_return` count.
+ * - `scope_return` in-flight exclusion: it may follow calls that already
+ *   settled in the same execution, but it throws while any other api call is
+ *   still in flight. A failed validation does not poison retries.
+ * - station turn latch: when any concurrent beat lands a stopLoop return,
+ *   the station blocks every later api call for the rest of the turn.
  * - `beat.closed`: after an interrupt, every later `api.*` throws
  *   `BEAT_CLOSED` without dispatch, charge, or an inner-call entry.
  * - `beat.parksAllowed`: after a steer, a new park throws
@@ -192,7 +193,49 @@ export async function jsTicket(
 	}
 
 	const toolNames = Array.isArray(projection?.tools) ? projection.tools : [];
-	const state = projection?.state ?? {};
+	let currentState = projection?.state ?? {};
+
+	const refreshState = () => {
+		if (typeof station.liveState !== "function") return;
+		try {
+			currentState = station.liveState(ctx) ?? currentState;
+		} catch {
+			// A live-state failure must never break the script's own control flow.
+		}
+	};
+
+	// The projection snapshot is the initial state, but scope calls mutate the
+	// station synchronously inside one script. The Proxy reads the latest
+	// side-effect-free snapshot on every access while keeping the state object
+	// read-only to user code.
+	const state = new Proxy(Object.create(null), {
+		get(_target, property) {
+			return Reflect.get(currentState, property);
+		},
+		has(_target, property) {
+			return Reflect.has(currentState, property);
+		},
+		ownKeys() {
+			return Reflect.ownKeys(currentState);
+		},
+		getOwnPropertyDescriptor(_target, property) {
+			const descriptor = Reflect.getOwnPropertyDescriptor(currentState, property);
+			if (!descriptor) return undefined;
+			return { ...descriptor, configurable: true };
+		},
+		getPrototypeOf() {
+			return null;
+		},
+		set() {
+			return false;
+		},
+		defineProperty() {
+			return false;
+		},
+		deleteProperty() {
+			return false;
+		},
+	});
 	const dispatch = host?.dispatchInnerTool;
 	const beat = createBeat({ signal });
 
@@ -206,18 +249,18 @@ export async function jsTicket(
 	for (const name of toolNames) {
 		if (typeof name !== "string" || name === "") continue;
 		const fn = async (args = {}) => {
-			// The beat owns the interrupt verdict, so it answers before halted or
-			// mixed-return checks: an aborted turn's stable error is BEAT_CLOSED,
+			// The beat owns the interrupt verdict, so it answers before the
+			// termination checks: an aborted turn's stable error is BEAT_CLOSED,
 			// and the refusal is counted even if scope_return landed first.
 			beat.rejectIfClosed(name);
-			if (halted) {
+			if (halted || station.isTurnTerminated?.()) {
 				throw new Error(
 					`Turn already terminated by scope_return: api.${name} is no longer available.`,
 				);
 			}
-			if (name === "scope_return" && calls.some((call) => call.name !== "scope_return")) {
+			if (name === "scope_return" && beat.hasInFlightOps?.()) {
 				throw new Error(
-					"MIXED_RETURN_TOOL_CALLS: call scope_return alone in its own js execution.",
+					"MIXED_RETURN_TOOL_CALLS: cannot call scope_return while other api calls in this script are still in flight; await them first.",
 				);
 			}
 			if (typeof dispatch !== "function") {
@@ -246,9 +289,11 @@ export async function jsTicket(
 				entry.isError = true;
 				entry.resultText = String(error?.message ?? error);
 				beat.endOp(op);
+				refreshState();
 				throw error;
 			}
 			beat.endOp(op);
+			refreshState();
 			// Control tools answer with the info-rich object the model reads, and
 			// that same object is the machine channel: `scope_return` reports the
 			// rewind, the seal, or the promotion there, and the host reads

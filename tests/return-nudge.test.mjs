@@ -27,6 +27,8 @@ import { SessionStation } from "../src/station/station.mjs";
 import { READ_WRITE_SUBAGENT } from "../src/core/policy.mjs";
 import { createTestStation } from "./helpers/station-ports.mjs";
 import { createState, planLedgerEntry, foldStateChain } from "../src/scope/index.mjs";
+import { buildTickets } from "../host-omp/src/activation/tickets.mjs";
+import { wireHooks } from "../host-omp/src/activation/hooks.mjs";
 
 function childLedger() {
 	const ledger = createBracketLedger();
@@ -380,6 +382,50 @@ function gateStation(ledger, ownerId) {
 	station.forkOwnerId = () => ownerId;
 	return { station, delivered };
 }
+
+describe("host child message delivery", () => {
+	test("message_end routes a natural-stop steer to the child session, not the caller", () => {
+		const ledger = childLedger();
+		const handlers = new Map();
+		const parentMessages = [];
+		const childMessages = [];
+		const pi = {
+			on: (name, handler) => handlers.set(name, handler),
+			sendUserMessage: (text) => parentMessages.push(text),
+		};
+		const session = {
+			agent: { addBeforeModelCallHook: () => () => {} },
+			sendUserMessage: (text, options) => childMessages.push({ text, options }),
+		};
+		const ctx = { session };
+		const station = createTestStation(SessionStation, { getSessionId: () => "child" }, {}, buildTickets(pi));
+		station.forkLedgerPort = () => ledger;
+		station.forkOwnerId = () => "fork_a";
+		wireHooks(pi, { station: () => station });
+		const message = assistant();
+
+		handlers.get("message_end")({ message }, ctx);
+		handlers.get("assistant_message")({ message }, ctx);
+
+		expect(childMessages).toEqual([{ text: childReturnNudge(), options: { deliverAs: "steer", attribution: "agent" } }]);
+		expect(parentMessages).toEqual([]);
+		expect(returnNudgesOf(forkOf(ledger, "fork_a"))).toBe(1);
+	});
+
+	test("an unbound child never sends its nudge to the parent or spends its allowance", () => {
+		const ledger = childLedger();
+		const parentMessages = [];
+		const pi = { sendUserMessage: (text) => parentMessages.push(text) };
+		const station = createTestStation(SessionStation, { getSessionId: () => "child" }, {}, buildTickets(pi));
+		station.forkLedgerPort = () => ledger;
+		station.forkOwnerId = () => "fork_a";
+
+		onAssistantMessage(station, assistant(), {});
+
+		expect(parentMessages).toEqual([]);
+		expect(returnNudgesOf(forkOf(ledger, "fork_a"))).toBe(0);
+	});
+});
 
 describe("onAssistantMessage gate", () => {
 	test("a forked child's stop reaches the steer through the real gate", () => {

@@ -212,15 +212,12 @@ export function wireHooks(pi, engine) {
 			transitionsBound = false;
 		}
 	} else {
-		// Some providers attach usage only at message_end. Record it with a
-		// dedicated, safe listener even when assistant_message already drives
-		// the scope transitions.
+		// Registration does not guarantee the host emits assistant_message. Drive
+		// the same gate from message_end as well; the station deduplicates a frame.
 		try {
-			pi.on("message_end", (event, ctx) => {
-				const message = event?.message;
-				if (message?.role !== "assistant") return;
-				stationOf(ctx).onUsageMessage(message, ctx);
-			});
+			pi.on("message_end", (event, ctx) =>
+				ensureBound(ctx).onMessageEnd(event, ctx),
+			);
 		} catch (error) {
 			// Usage at message_end is optional only for providers that attach
 			// usage earlier. When this binding is refused, that late usage is

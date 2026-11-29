@@ -761,10 +761,9 @@ export class SessionStation {
 
 	// -- Internal helpers ----------------------------------------------------
 
-	deliverSteer(text) {
+	deliverSteer(text, ctx) {
 		if (!text || !this.tickets.canSteer) return false;
-		this.dispatchFireAndForget("tickets", () => this.tickets.steer(text));
-		return true;
+		return this.tickets.steer(text, ctx, this.forkOwnerId() !== null) !== false;
 	}
 
 	/** Send one plain user message; the host starts a turn for it. */
@@ -1164,7 +1163,7 @@ export class SessionStation {
 		if (decision.kind === "none") return;
 		// A steer the host refuses was never delivered, so it must not spend the
 		// child's allowance and must not mark the message as served.
-		if (!this.deliverSteer(decision.text)) return;
+		if (!this.deliverSteer(decision.text, ctx)) return;
 		this.nudged.add(message);
 		if (decision.charge === "return" && ledger && ownerId !== null) {
 			takeReturnNudge(forkOf(ledger, ownerId));

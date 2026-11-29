@@ -9,6 +9,7 @@ import {
 	sendUserMessageTicket,
 } from "../host/host-tickets.mjs";
 import { record } from "../host/diagnostics.mjs";
+import { sessionFor } from "../host/capture.mjs";
 
 /**
  * Detach a fire-and-forget ticket at the dispatch boundary. The tickets also
@@ -31,7 +32,13 @@ function detach(start) {
 export function buildTickets(pi, stationOf = null) {
 	const stationFor = typeof stationOf === "function" ? stationOf : () => null;
 	return Object.freeze({
-		steer: (text) => detach(() => sendSteerTicket(pi, text)),
+		steer: (text, ctx, isChild) => {
+			const session = sessionFor(ctx);
+			const target = typeof session?.sendUserMessage === "function" ? session : isChild ? null : pi;
+			if (typeof target?.sendUserMessage !== "function") return false;
+			detach(() => sendSteerTicket(target, text));
+			return true;
+		},
 		canSteer: typeof pi?.sendUserMessage === "function",
 		prompt: (text) => detach(() => sendUserMessageTicket(pi, text)),
 		canPrompt: typeof pi?.sendUserMessage === "function",

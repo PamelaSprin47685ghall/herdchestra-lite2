@@ -40,11 +40,11 @@ describe("the feature table", () => {
 			constitution: "full",
 			framing: "full",
 			scope: "hard",
-			workspace: "full",
+			workspace: "clean",
 		});
 	});
 
-	test("default sections follow feature order and expand the meta-skill sentinel", () => {
+	test("default sections follow feature order; full expands the meta-skill sentinel", () => {
 		expect(featureSections(defaultFeatures())).toEqual([
 			"chinese.on",
 			"testing.no-red",
@@ -54,12 +54,11 @@ describe("the feature table", () => {
 			"framing.plan",
 			"framing.full",
 			"scope.hard",
-			"workspace.personal",
-			META_SKILLS_SENTINEL,
+			"workspace.clean",
 		]);
-		expect(featureSections({ ...defaultFeatures(), workspace: "personal" })).not.toContain(
-			META_SKILLS_SENTINEL,
-		);
+		const full = featureSections({ ...defaultFeatures(), workspace: "full" });
+		expect(full).toContain("workspace.personal");
+		expect(full).toContain(META_SKILLS_SENTINEL);
 	});
 
 	test("scope hard is an alternative state with only its own section", () => {
@@ -74,7 +73,7 @@ describe("the feature table", () => {
 		expect(normalizeFeatures({ testing: "NO-RED", scope: "bogus" })).toMatchObject({
 			testing: "no-red",
 			scope: "hard",
-			workspace: "full",
+			workspace: "clean",
 		});
 	});
 });

@@ -16,6 +16,7 @@ import {
 	wireTools,
 } from "../src/tools/catalog.mjs";
 import { renderCapabilitiesDts } from "../src/tools/js-protocol.mjs";
+import { defaultFeatures } from "../src/features/herd/features.mjs";
 import { loadDoc, placeholderNames, render } from "../src/prompts/index.mjs";
 import { injectSystemPrompt, persistentOperatingSkill } from "../src/prompts/inject.mjs";
 import {
@@ -450,12 +451,13 @@ describe("inlined skills", () => {
 	});
 
 	test("every body appears exactly once and reinjection is byte-identical", () => {
-		const first = injectSystemPrompt("Host prompt.");
+		const features = { ...defaultFeatures(), workspace: "full" };
+		const first = injectSystemPrompt("Host prompt.", { features });
 		for (const { name, body } of inlinedSkills) {
 			expect(first.split(body)).toHaveLength(2);
 			expect(first).toContain(`<inlined-skill name="${name}">`);
 		}
-		expect(injectSystemPrompt(first)).toBe(first);
+		expect(injectSystemPrompt(first, { features })).toBe(first);
 	});
 
 	test("frontmatter stays on disk and is stripped from the injected body", () => {

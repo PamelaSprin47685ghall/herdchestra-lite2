@@ -132,7 +132,6 @@ describe("prompt assembly", () => {
 			"sqrt(n)",
 			"orthogonal seams",
 			"Fei Xiaotong",
-			"<inlined-skill",
 		]) {
 			expect(text).toContain(marker);
 		}

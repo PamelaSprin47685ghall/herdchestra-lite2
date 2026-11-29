@@ -63,7 +63,7 @@ export const FEATURES = Object.freeze({
 	}),
 	workspace: freezeFeature({
 		states: ["off", "clean", "personal", "full"],
-		fallback: "full",
+		fallback: "clean",
 		sections: {
 			clean: ["workspace.clean"],
 			personal: ["workspace.personal"],

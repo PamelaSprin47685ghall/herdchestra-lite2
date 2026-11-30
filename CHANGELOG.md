@@ -4,6 +4,16 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.1.2] — 2026-11-30
+
+### Changed
+
+- Rebuilt `host-omp-ui/web/dist` from source before publishing, so the shipped
+  bundle and the published web sources come from the same build.
+- Audited the incoming `herdchestra-lite2-v2` archive: it is the 12.0.0 release
+  at commit `246e69a9`, an ancestor of `main`. It carries nothing absent from
+  12.1.1, so no file from it was merged and 12.1.1 stays the source of truth.
+
 ## [12.1.1] — 2026-11-30
 
 ### Changed

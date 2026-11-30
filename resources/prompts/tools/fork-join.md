@@ -12,14 +12,14 @@ Required: your estimate of the ideal turns of work in hand.
 
 ## fork.occam
 
-Required and non-empty: write the execution plan as minimal occam-style pseudocode (2-space indent) using only five structural combinators:
+Required, non-empty, and dense: write the execution plan as minimal occam-style pseudocode (2-space indent) using only five structural combinators:
 - `SEQ` — ordered causal chain
 - `PAR` — concurrent branches (parallel `scope_fork` or `Promise.all`)
 - `ALT` — ready-first dispatch on `scope_join` (`<scope> ? <result>`)
 - `IF` — guarded choices (`cond -> action`, with `else ->` fallback)
 - `WHILE <cond>` — convergence loop with an explicit exit condition
 
-Write concrete actions, file paths, or `return <deliverables>` on leaf lines. Do not write occam type/channel declarations (`CHAN OF`, `:`), `SKIP`, or `STOP`. Keep a small leaf plan to 3–6 lines.
+Write concrete actions, file paths, or `return <deliverables>` on leaf lines. Do not write occam type/channel declarations (`CHAN OF`, `:`), `SKIP`, or `STOP`. Keep a small leaf plan to 3–6 lines. Density is the criterion, not length: omit narrative filler, prose padding, and repeated context.
 
 Example:
 ```
@@ -34,7 +34,7 @@ SEQ
 
 ## fork.invariant
 
-Required and non-empty: enumerate every tricky edge case, hard constraint, failure mode, and design invariant this scope must uphold (and must not dilute or bypass). State what must stay true, what boundary inputs or cross-layer contracts must be verified, and which shortcuts or false assumptions are forbidden.
+Required, non-empty, and dense: enumerate every tricky edge case, hard constraint, failure mode, and design invariant this scope must uphold (and must not dilute or bypass). Write terse assertions line by line: `A => B`, `never X`, or `must Y`; name boundary inputs, cross-layer contracts, forbidden shortcuts and false assumptions, and exact file:symbol coordinates where relevant. Density is the criterion, not length: omit prose paragraphs, filler, and the restated plan.
 
 ## fork.profession
 
@@ -66,7 +66,18 @@ Call `scope_return` with fresh `dafny`. It may follow calls that already complet
 
 ## return.dafny
 
-Required. A fresh, dense report: reliable deductions, verification evidence, unresolved work, and results the caller cannot recover. The new report replaces the old one on a rewind; carry forward evidence that still matters. On a seal, this text is appended to the published record. When your caller differs from your upscope, your caller does not share your upscope's context — include every fact the caller needs. A `break` report carries one extra duty: say plainly why the work stopped short of standard seal quality, what stays unresolved, and what the caller must handle or redo.
+Required, non-empty, and dense. The name specifies the intended format: write fresh Dafny-style pseudocode, using `method`, `lemma`, or `predicate`, `requires`, `ensures`, `invariant`, and `assert` as useful to state what holds, reliable deductions, verification evidence, unresolved work, and results the caller cannot recover. Pseudocode, not a compilable module: state what holds; do not ship a program or pad syntax for a compiler. A definition, transition table, code block, or single crisp line may replace it only when equally exact in less space. Density is the criterion, not length: an exact assertion beats a prose summary; no narrative filler or hedged paragraphs.
+
+```dafny
+method Handoff()
+  requires input_valid
+  ensures output_matches_contract
+  assert verification_passed; // evidence: focused test
+  invariant preserved_boundary
+  // unresolved: none
+```
+
+The new report replaces the old one on a rewind; carry forward evidence that still matters. On a seal, this text is appended to the published record. When your caller differs from your upscope, your caller does not share your upscope's context — include every fact the caller needs. A `break` report carries one extra duty: say plainly why the work stopped short of standard seal quality, what stays unresolved, and what the caller must handle or redo; use `// shortfall:`, `// unresolved:`, and `// caller-action:` as useful.
 
 ## return.oath
 

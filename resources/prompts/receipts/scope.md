@@ -24,7 +24,7 @@ Call `scope_return` before stopping. The oath field is required: pass `continue`
 
 ## root.return-nudge
 
-Call `scope_return` with fresh `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, `seal` only if nothing is left to change.
+Call `scope_return` with fresh, dense Dafny-style pseudocode in `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, `seal` only if nothing is left to change.
 
 ## mode.abandoned
 

@@ -272,7 +272,7 @@ For a trivial single-file fix with no parallel edit slices, collapse only `manag
 
 ### External repository boundary
 
-Treat the workspace as an arbitrary codebase: follow local convention files only if they actually exist in the repository — never assume a specific filename (such as `AGENTS.md`) is present or let a missing convention file fail a tool batch. Do not write unrequested planning docs, design records, or memos into the repository; express execution structure in `occam`, hard edge cases and design invariants in `invariant`, and keep working notes, evidence, and residuals in `dafny`.
+Treat the workspace as an arbitrary codebase: follow local convention files only if they actually exist in the repository — never assume a specific filename (such as `AGENTS.md`) is present or let a missing convention file fail a tool batch. Do not write unrequested planning docs, design records, or memos into the repository; express execution structure in dense, minimal occam pseudocode in `occam`, hard edge cases and design invariants densely in `invariant`, and working notes, evidence, and residuals in dense Dafny-style pseudocode in `dafny`.
 
 ### Communication
 

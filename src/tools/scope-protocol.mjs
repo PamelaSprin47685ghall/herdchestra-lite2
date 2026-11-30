@@ -28,13 +28,13 @@ export const scopeForkParameters = Object.freeze({
 						type: "string",
 						minLength: 1,
 						description:
-							"Execution plan as minimal occam pseudocode: SEQ, PAR, ALT, IF, WHILE, with concrete actions on leaf lines.",
+							"Dense, minimal occam-style pseudocode, indented two spaces: SEQ, PAR, ALT, IF, WHILE with concrete leaf actions. No prose padding, CHAN OF, SKIP, or STOP; density over length.",
 					},
 					invariant: {
 						type: "string",
 						minLength: 1,
 						description:
-							"All tricky edge cases, hard constraints, and design invariants this scope must uphold (state what must stay true and what must not break).",
+							"Dense, terse line-by-line assertions of tricky edge cases, hard constraints, failure modes, cross-layer contracts, and forbidden shortcuts. Prefer density over length; no prose paragraphs.",
 					},
 					profession: {
 						type: "string",
@@ -89,7 +89,7 @@ export const scopeReturnParameters = Object.freeze({
 			type: "string",
 			minLength: 1,
 			description:
-				"Fresh dense report: reliable evidence, unresolved work, and results the caller cannot recover.",
+				"Fresh, dense Dafny-style pseudocode report: method, lemma, or predicate with requires, ensures, invariant, and assert as applicable; state deductions, verification evidence, unresolved items, and facts the caller cannot recover. Pseudocode, not a compilable module; density over length, not prose summary.",
 		},
 		signed_sealed_hands_off_nothing_left_on_the_table: {
 			type: "string",

@@ -2,7 +2,7 @@
 
 **把一个 AI 会话，变成一支有预算、有分工、有交付记录的团队。**
 
-版本 13.0.0 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
+版本 13.0.1 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
 
 Herdchestra 是 omp 的多 scope 编排插件：把一次会话拆成一棵带角色、预算和独立上下文的工作树。
 
@@ -74,7 +74,7 @@ flowchart LR
 
 ### 交付的是记录，不是另一段聊天
 
-子 scope 必须带着一份 `dafny` 报告结束：结论、证据、未决项、下一步。父会话收到的就是这份记录，而不是几千行工具输出。记录进不了父上下文时，`scope_join` 会拒绝接收并保留子 scope 的结果，不会静默截断，也不会伪造成功。
+创建 scope 时，`occam` 用高密度的 Occam 风格伪代码表达执行计划，`invariant` 高密度列明边界、约束和不得破坏的条件。子 scope 结束时提交高密度的 Dafny 风格伪代码报告 `dafny`：用精确的规格表达结论、证据、未决项与下一步，而不是冗长叙述。父会话收到的就是这份记录，而不是几千行工具输出。记录进不了父上下文时，`scope_join` 会拒绝接收并保留子 scope 的结果，不会静默截断，也不会伪造成功。
 
 ### 全程可视
 
@@ -115,7 +115,7 @@ omp plugin install https://github.com/PamelaSprin47685ghall/herdchestra-lite2
 重启会话，然后确认：
 
 ```bash
-omp plugin list          # 应显示 herdchestra-lite2@13.0.0
+omp plugin list          # 应显示 herdchestra-lite2@13.0.1
 ```
 
 在会话里输入 `/herd`，会打印六个策略开关的当前值。TUI 能力此时已经可用。

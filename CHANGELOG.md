@@ -4,6 +4,12 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [13.0.1] — 2026-11-30
+
+### Fixed
+- Restores dense `occam`, `invariant`, and `dafny` contracts and clarifies
+  that `dafny` is a Dafny-style pseudocode specification, not a program.
+
 ## [13.0.0] — 2026-11-30
 
 ### Breaking

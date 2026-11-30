@@ -189,7 +189,9 @@ interface ScopeForkItem {
 	 * second running reviewer all fail closed.
 	 */
 	path: string;
+	/** Dense minimal occam-style CSP pseudocode, with concrete leaf actions. */
 	occam: string;
+	/** Dense, terse assertions of edge cases, constraints, and forbidden shortcuts. */
 	invariant: string;
 	profession: string;
 	n: number;
@@ -265,6 +267,7 @@ interface ScopeBroadcastResult {
 }
 
 interface ScopeReturnArgs {
+	/** Fresh, dense Dafny-style pseudocode: assertions and evidence, not a program or prose summary. */
 	dafny: string;
 	/** Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, receive every forked subscope first). "continue": rewind with fresh dafny; a rewind replays context only and never restores spent turns or budget. "break": degraded early exit—a non-root scope seals and dafny MUST confess the shortfall, while root rewinds under the user's dissatisfaction note. Ignored in ABANDONED mode (always publishes without rewinding). */
 	signed_sealed_hands_off_nothing_left_on_the_table?:

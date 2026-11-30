@@ -62,13 +62,13 @@ const JS_DESCRIPTION =
 	"The set of methods actually bound this turn is printed in the trailing REPL probe; a method absent there does not exist at runtime.";
 
 const FORK_DESCRIPTION =
-	"Fork one or more subscopes in a single call. Each path ends in <role>.<name>; a bare name is relative to this scope, and a relative or absolute path may place the child under any existing upscope whose last-turn snapshot it inherits. Each fork requires `occam` (minimal CSP plan) and `invariant` (all tricky edge cases, hard constraints, and design invariants). Privilege narrows monotonically (manager > reviewer > editor > inspector); an editor needs concrete targets, and a second running reviewer fails closed. Forking costs no caller budget. Nothing waits: receive records with scope_join.";
+	"Fork one or more subscopes in a single call. Each path ends in <role>.<name>; a bare name is relative to this scope, and a relative or absolute path may place the child under any existing upscope whose last-turn snapshot it inherits. Each fork requires dense `occam` (minimal occam CSP pseudocode) and dense `invariant` (terse assertions of edge cases and constraints, not prose). Privilege narrows monotonically (manager > reviewer > editor > inspector); an editor needs concrete targets, and a second running reviewer fails closed. Forking costs no caller budget. Nothing waits: receive records with scope_join.";
 
 const JOIN_DESCRIPTION =
 	"Receive one finished subscope record that this scope forked, FIFO. Call it as the first tool call of a turn. It waits while a child is still running; other subscopes keep running and a user message ends the wait. The record is history only: do not re-execute it. craftsmanship disables the reviewer-only async short circuit and may block.";
 
 const RETURN_DESCRIPTION =
-	'Seal or continue this scope with a fresh dafny report. dafny is required. Oath: "seal" finishes only as a ferocious, audacious master leaving nothing on the table—when nothing remains worth changing; "continue" rewinds with the new report; "break" is a degraded early exit that must confess the shortfall. In ABANDONED mode it publishes immediately regardless of oath.';
+	'Seal or continue this scope with fresh, dense Dafny-style pseudocode in dafny: assertions, not prose. dafny is required. Oath: "seal" finishes only as a ferocious, audacious master leaving nothing on the table—when nothing remains worth changing; "continue" rewinds with the new report; "break" is a degraded early exit that must confess the shortfall. In ABANDONED mode it publishes immediately regardless of oath.';
 
 const BROADCAST_DESCRIPTION =
 	"If you encounter a high-value counter-intuitive intermediate conclusion or high-confidence inference, call scope_broadcast to share it as a steer with all active scopes. Available to all active scopes.";

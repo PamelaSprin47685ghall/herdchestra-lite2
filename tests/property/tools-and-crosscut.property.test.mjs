@@ -462,6 +462,11 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		expect(forkDoc["fork.occam"]).toContain("PAR");
 		expect(forkDoc["fork.occam"]).toContain("ALT");
 		expect(forkDoc["fork.invariant"]).toContain("edge case");
+		for (const key of ["fork.occam", "fork.invariant", "return.dafny"]) {
+			expect(forkDoc[key]).toMatch(/dense/i);
+		}
+		expect(forkDoc["return.dafny"]).toMatch(/dafny/i);
+		expect(forkDoc["return.dafny"]).toMatch(/pseudocode/i);
 		expect(forkDoc["fork.time"]).toBeUndefined();
 		expect(forkDoc["fork.fsm"]).toBeUndefined();
 		expect(Object.values(forkDoc).join("\n")).not.toMatch(/\bdevops\b/i);
@@ -497,6 +502,10 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		expect(persistentOperatingSkill.trim().split(/\s+/).length).toBeLessThanOrEqual(1300);
 
 		const defaultPrompt = injectSystemPrompt("Host.", { features: defaultFeatures() });
+		for (const key of ["fork.occam", "fork.invariant", "return.dafny"]) {
+			expect(defaultPrompt).toContain(`### ${key}`);
+			expect(defaultPrompt).toContain(forkDoc[key]);
+		}
 		expect(defaultPrompt).toContain("### Golden workflow");
 		expect(defaultPrompt).toContain("/inspector.A/manager.A");
 		expect(defaultPrompt).toContain("/inspector.A/reviewer.A");

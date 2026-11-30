@@ -34,6 +34,16 @@ describe("native scope tools", () => {
 		}
 	});
 
+	test("native control schemas describe dense scope contracts", () => {
+		const fork = byName.scope_fork.parameters.properties.forks.items.properties;
+		const dafny = byName.scope_return.parameters.properties.dafny.description;
+		expect(fork.occam.description).toMatch(/dense/i);
+		expect(fork.invariant.description).toMatch(/dense/i);
+		expect(dafny).toMatch(/dense/i);
+		expect(dafny).toMatch(/dafny/i);
+		expect(dafny).toMatch(/pseudocode/i);
+	});
+
 	test("the generated dts declares the control plane exactly once", () => {
 		const dts = renderCapabilitiesDts([
 			{ name: "scope_fork", parameters: { type: "object" } },

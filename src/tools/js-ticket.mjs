@@ -59,6 +59,25 @@ import { JS_INTERRUPTED, JS_STEERED, createBeat } from "./beat.mjs";
 export const REPL_ECHO =
 	"> await AsyncFunction('api', 'state', 'inputs', code)(api, state, inputs)";
 
+// A later argument can throw before the script attaches a handler to a batch
+// it already started. Observe batches in this VM only, returning the original
+// Promise so an awaiting script still receives the rejection.
+const observeSandboxBatches = new vm.Script(`{
+	const NativePromise = Promise;
+	const then = NativePromise.prototype.then;
+	const ignore = () => {};
+	for (const name of ["all", "allSettled", "any", "race"]) {
+		const combine = NativePromise[name];
+		NativePromise[name] = {
+			[name](values) {
+				const batch = Reflect.apply(combine, this, [values]);
+				if (this === NativePromise) then.call(batch, undefined, ignore);
+				return batch;
+			},
+		}[name];
+	}
+}`);
+
 /**
  * Compile user code into an async function with `(api, state, inputs)` in
  * scope. Two shapes are accepted so the model never has to think about the
@@ -248,7 +267,7 @@ export async function jsTicket(
 	const api = Object.create(null);
 	for (const name of toolNames) {
 		if (typeof name !== "string" || name === "") continue;
-		const fn = async (args = {}) => {
+		const invoke = async (args = {}) => {
 			// The beat owns the interrupt verdict, so it answers before the
 			// termination checks: an aborted turn's stable error is BEAT_CLOSED,
 			// and the refusal is counted even if scope_return landed first.
@@ -326,6 +345,12 @@ export async function jsTicket(
 			outputs.push(value);
 			return value;
 		};
+		const fn = (args) => {
+			const result = invoke(args);
+			// A direct call may be dropped before it ever reaches a combinator.
+			void result.catch(() => {});
+			return result;
+		};
 		Object.defineProperty(fn, "name", { value: name });
 		api[name] = fn;
 	}
@@ -334,6 +359,7 @@ export async function jsTicket(
 	const sandbox = vm.createContext(Object.create(null));
 	const script = (async () => {
 		try {
+			observeSandboxBatches.runInContext(sandbox);
 			const compiled = compileAsync(sandbox, params?.code);
 			const inputs = coerceComplex(params?.inputs ?? {});
 			const value = await compiled(api, state, inputs);

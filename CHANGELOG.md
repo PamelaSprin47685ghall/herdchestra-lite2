@@ -4,10 +4,52 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [13.0.0] — 2026-11-30
+
+### Breaking
+- `scope_fork` now requires `invariant: string` parallel to `occam: string` to
+  enumerate tricky edge cases, hard constraints, and design invariants
+  (`INVALID_INVARIANT`). Ledger v4 records persist and validate `invariant`,
+  and subscope birth receipts render `Invariants:` directly beneath
+  `Process (occam):`.
+- `scope_return` shortens the seal oath value for
+  `signed_sealed_hands_off_nothing_left_on_the_table` from
+  `"a_ferocious_audacious_master_would_change_nothing"` to `"seal"` (keeping
+  the full ferocious-master threshold in parameter descriptions and prompts;
+  the old long string is rejected with `INVALID_RETURN_OATH`).
+- Removes wall-clock budgets, wall-clock feedback (`remaining.time`,
+  `OVERTIME`, `fork.time`), the `clock` port (`HERD_CLOCK`), `clock.mjs`,
+  `turn-stats.mjs`, and `grantBudget` `seconds` extensions; only tool turn
+  budgets remain.
 
 ### Added
 - `scope_broadcast` shares high-value assumptions with active scopes as agent steers.
+- `js` tool safeguard (Option A) prevents silent loss of `scope_join` results:
+  unsettled `park` ops abort on script exit so late children cannot be stolen,
+  and any consumed `scope_join` payload omitted from the return value or lost
+  to a later error/interrupt is auto-appended verbatim as
+  `[AUTO-PRESERVED scope_join RESULT]`.
+- `constitution.core` adds first-person confessional rules requiring DRY, KISS,
+  and elegant implementations from developers, ferocious and audacious
+  adversarial verification from reviewers, and prohibiting sycophantic
+  rubber-stamping across all roles.
+
+### Fixed
+- Disables the host's cross-turn `tool-call-loop-redirect` guard
+  (`model.toolCallLoopGuard.enabled`) via an in-memory runtime override in
+  `host-omp`, preventing false loop interrupts on repeated `js`/`scope_join`
+  turns without mutating global config on disk.
+- Fixes the 30-second `input` handler timeout (`extension_error`) on
+  `/herd-goal` in RPC/non-TUI mode by rewriting non-streaming `/herd-goal`
+  inputs to plain prompt text after arming the goal, and waiting only for
+  `onPromptAdmitted` in `deliverFirstTurn` instead of the full turn loop.
+- Seals remaining VM sandbox orphaned promise rejections (`.then()` chains,
+  async IIFEs, bare `Promise.reject`) in `js-ticket.mjs` so sibling synchronous
+  errors cannot crash the host process with an `Unhandled Rejection`.
+- Updates `scripts/smoke-relay.mjs` to assert registration of `js` plus the
+  five native `scope_*` control tools and absence of retired tools.
+- Rebuilds `host-omp-ui/web/dist` so the Web UI bundle matches the `"seal"`
+  oath display in `host-omp-ui/shared/tool-view.mjs`.
 
 ## [12.3.1] — 2026-11-30
 

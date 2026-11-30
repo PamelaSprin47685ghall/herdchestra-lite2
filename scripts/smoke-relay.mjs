@@ -185,9 +185,12 @@ function expect(condition, message) {
 	if (!condition) throw new Error(message);
 }
 
-await check("registers exactly one tool, js, and nothing retired", async () => {
+await check("registers js plus native scope control tools, and nothing retired", async () => {
 	expect(host.tools.has("js"), "js is not registered");
-	for (const name of ["scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_request", "scope_reply", "scope_send", "scope_ask", "scope_context", "pin", "amend", "todo", "scope"]) {
+	for (const name of ["scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_broadcast"]) {
+		expect(host.tools.has(name), `${name} should be registered as a native tool`);
+	}
+	for (const name of ["scope_request", "scope_reply", "scope_send", "scope_ask", "scope_context", "pin", "amend", "todo", "scope"]) {
 		expect(!host.tools.has(name), `${name} should not be registered as a tool`);
 	}
 });

@@ -2,7 +2,7 @@
 
 **把一个 AI 会话，变成一支有预算、有分工、有交付记录的团队。**
 
-版本 12.3.1 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
+版本 13.0.0 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
 
 Herdchestra 是 omp 的多 scope 编排插件：把一次会话拆成一棵带角色、预算和独立上下文的工作树。
 
@@ -14,11 +14,11 @@ Herdchestra 是 omp 的多 scope 编排插件：把一次会话拆成一棵带�
 
 - **串行**：审查、构建、修改本可同时进行，却只能排队。
 - **污染**：子任务的探索过程灌进父会话，真正重要的结论被淹没。
-- **失控**：没有回合上限，也没有墙钟；一个跑偏的探索能烧掉整晚。
+- **失控**：没有回合上限；一个跑偏的探索能烧掉整晚。
 - **越权**：只读的审查者也能改文件、跑命令，边界靠自觉。
 - **失忆**：上下文一满就压缩，交接靠一段模糊的摘要。
 
-Herdchestra 给 omp 会话加上的不是"又一个子代理"，而是一套**工作 scope**：每个 scope 有独立上下文、独立模型、独立预算、独立时钟和明确角色；父会话只收到一份可审计的交接单。
+Herdchestra 给 omp 会话加上的不是"又一个子代理"，而是一套**工作 scope**：每个 scope 有独立上下文、独立模型、独立回合预算和明确角色；父会话只收到一份可审计的交接单。
 
 ## 一个父会话，多个工作 scope
 
@@ -55,11 +55,10 @@ flowchart LR
 
 想让审查者"只看不改"，不必在提示词里反复叮嘱；把它 fork 成 `inspector`，它手里根本没有写工具。
 
-### 每个 scope 有自己的模型、预算与时钟
+### 每个 scope 有自己的模型与回合预算
 
 - **模型**：每个 fork 项可以指定模型（provider/model 或别名，可带思考级别）；省略则继承父 scope 的模型与思考级别，并复用同一段 prompt 前缀缓存，不为每个子任务重新预填充。
 - **预算**：按工具分别给回合数，例如 `{ bash: 24, read: 8 }`。一个回合就是一次模型请求；超支的调用仍会执行，但会记进 `panhandled` 账本，让"预算"成为可核对的承诺。
-- **时钟**：系统按会话的平均请求耗时与回合数推算墙钟，工具执行也计入其中。父会话在 `scope_join` 等待时，自己的时钟暂停。
 
 ### 中途接管，而不是推倒重来
 
@@ -69,8 +68,8 @@ flowchart LR
 
 - 子 scope 继承父级的上下文快照；同一模型、同一前缀，缓存继续命中。
 - 一个 scope 的上下文超过上下文窗口的一半，就只剩"交报告"这一条路，避免在临界点上烧双倍价钱。
-- 回卷只重建上下文：`continue` 回卷保留最新报告和原始任务指令，而不是整段探索过程；它不会退还任何已花的回合、预算或墙钟——想靠回卷补预算，一定落空。
-- 收尾的 oath 有三档：`continue` 回卷续作；`break` 提前收工——子 scope 会像正常交付一样把记录交给调用方，但报告里必须坦白哪里没做到满级、还剩什么、接手方要补什么；root 用 `break` 不能收工，只会回卷并带上"上一任降级交付、用户不满意，请做到满级交付"的警告；只有 `a_ferocious_audacious_master_would_change_nothing` 才是满级交付，root 用它收尾并写出最终答复。
+- 回卷只重建上下文：`continue` 回卷保留最新报告和原始任务指令，而不是整段探索过程；它不会退还任何已花的回合或预算——想靠回卷补预算，一定落空。
+- 收尾的 oath 有三档：`continue` 回卷续作；`break` 提前收工——子 scope 会像正常交付一样把记录交给调用方，但报告里必须坦白哪里没做到满级、还剩什么、接手方要补什么；root 用 `break` 不能收工，只会回卷并带上"上一任降级交付、用户不满意，请做到满级交付"的警告；只有 `seal` 才是满级交付（仅当经得起冷酷大胆大师审视、再无任何值得修改之处时取用），root 用它收尾并写出最终答复。
 - 会话状态只追加、按回合写增量：实测 400 回合的会话，持久化写入量是逐回合全量快照的 **4.5%**。长会话不会越跑越慢、越存越大。
 
 ### 交付的是记录，不是另一段聊天
@@ -116,7 +115,7 @@ omp plugin install https://github.com/PamelaSprin47685ghall/herdchestra-lite2
 重启会话，然后确认：
 
 ```bash
-omp plugin list          # 应显示 herdchestra-lite2@12.3.1
+omp plugin list          # 应显示 herdchestra-lite2@13.0.0
 ```
 
 在会话里输入 `/herd`，会打印六个策略开关的当前值。TUI 能力此时已经可用。
@@ -131,6 +130,7 @@ await api.scope_fork({
     {
       path: "inspector.risk",
       occam: "SEQ\n  PAR\n    枚举改动面并核对失败路径\n    构造边界输入核对可疑行为\n  WHILE 存在缺证据的疑点\n    回读源码补证\n  return file:line 与严重度",
+      invariant: "只读核对，不遗漏错误与回滚路径，每个结论必须带 file:line 证据",
       profession: "You are a security reviewer in the tradition of Dan Kaminsky: evidence first, no unproven claim.",
       n: 12,
       targets: ["src", "host-omp/src"],
@@ -138,6 +138,7 @@ await api.scope_fork({
     {
       path: "reviewer.gate",
       occam: "SEQ\n  核对真实 git diff 与改动前不变量\n  跑 lint 与针对性测试\n  return 验证结果与未决风险",
+      invariant: "必须构造对抗边界输入实测真实产物，不轻信自测摘要",
       profession: "You are an independent reviewer who reports only what actually ran.",
       n: 10,
       budget: { bash: 24, read: 8 },

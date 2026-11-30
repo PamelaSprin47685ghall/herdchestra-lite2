@@ -50,48 +50,44 @@ There is no table, and no constant in `src/scope/turns.mjs` holds one. `resource
 
 ## Context pressure
 
-A scope's outbound request carries one extra `skill` when the scope has
-outgrown the midpoint between its own birth context and the model's input
-limit: `(window - baseline) / 2 + baseline`. The decision is arithmetic, so it
-lives in `src/scope/context-nudge.mjs`; the measured facts live on the usage
-ledger in `src/scope/usage-ledger.mjs`; the text is the `context.nudge` section
-of `resources/prompts/receipts/scope.md`.
+A scope enters `CONTEXT_LIMIT` when its live occupancy strictly exceeds the 50%
+Zeno midpoint between its birth baseline and the active model's context window:
+`baseline + (window - baseline) * 0.5` (guaranteeing any inheriting subscope
+half of the remaining headroom instead of dying on turn 0). The pure threshold
+and evaluation arithmetic live in `src/scope/context-nudge.mjs`
+(`CONTEXT_HANDOFF_RATIO = 0.5`, `DEFAULT_CONTEXT_WINDOW = 200_000`); live
+best-effort occupancy and birth-baseline recovery live in
+`src/scope/usage-ledger.mjs`; live-first window resolution lives in
+`src/station/domain/context.mjs` (`resolveContextWindow`).
 
 The owner of each input is fixed:
 
-- **Baseline** — the input the provider reported for the scope's first measured
-  request. A fork's first request is the first request of its own session, so
-  this is the birth context without an estimate. `resetWatermark()` clears it,
-  which is why a rewind or a reborn scope re-baselines; a fold (`rebase`) keeps
-  it, because a fold changes the context, not the birth. A process restart or a
-  session resume keeps it too: it persists as `state.contextBaselineTokens` and
-  is restored with the branch, so killing the process cannot ratchet the
-  midpoint up and let a scope escape `CONTEXT_LIMIT` by restarting.
-- **Occupancy** — `lastTotalInput + lastOutputTokens`: where the last response
-  ended. Pending messages are excluded on purpose; the contract arms on what
-  the last request returned.
-- **Window** — `Station.contextWindowTokens()`, the single resolution order:
-  the fork window port, then the live model object the host resolved, then the
-  catalog entry for the persisted base key. The resolution itself lives in
-  `resolveContextWindow` (`src/station/domain/context.mjs`); `src/station/fork-reads.mjs`
-  reads the same method, so admission and pressure cannot disagree about the limit.
+- **Baseline** — the birth occupancy of this scope (`state.contextBaselineTokens`),
+  recovered on restart from the persisted state or (if missing) the earliest
+  valid post-boundary measurement on the branch, and self-healed downward if
+  occupancy shrinks below a stale baseline. When no baseline is available at
+  all, `evaluateContextLimit` degrades conservatively to `baseline = 0` (50%
+  of the window) rather than silently disarming.
+- **Occupancy** — `usage.estimateOccupancy(messages)`: starts from
+  `lastTotalInput + lastOutputTokens` plus genuinely pending messages appended
+  after the last measured assistant message (without double-counting when
+  `.usage` is stripped from messages), and falls back to character-based
+  estimation when no post-boundary usage measurement exists (e.g. cold restart
+  with missing telemetry or a huge first prompt). `restoreFromBranch` stops at
+  `reset_boundary`, `compaction`, and `branch_summary`, and skips zero/corrupted
+  usage entries.
+- **Window** — `Station.contextWindowTokens(ctx)` via `resolveContextWindow`:
+  live `ctx` model first (`contextWindow` / `context_window` / `maxContextTokens`
+  / `maxInputTokens` / `limits.context` or `pricingCatalog` lookup), never
+  allowing a stale `forkWindowPort()` or pre-switch `baseModelKey` to shadow a
+  mid-conversation model switch. When exact window metadata is unavailable on
+  an unhappy path, `evaluateContextLimit` falls back conservatively to
+  `DEFAULT_CONTEXT_WINDOW` (200k) so 200k sessions never silently miss handoff.
 
-Three states refuse to arm: an unmeasured baseline, an unmeasured occupancy,
-and an unknown window. An unknown never produces a nudge, and it never reaches
-the division. A window at or below the baseline arms at once: the scope has no
-room left, and no midpoint exists to cross. The comparison is strict — equality
-means continuing still pays.
-
-The signal is a hard mode, not a paragraph. `Station.contextNudgeArmed()` is
-the projection's `contextOverHalf` input, so an armed scope collapses to
-`CONTEXT_LIMIT` and the probe prints `scope_return` as the only key in `api`
-— the ordinary tool set disappears, with no text to read and nothing to
-weigh. Disarming prints the ordinary set again. Both states keep the prefix
-byte-identical, so arming and disarming cost the provider nothing: the steer
-is a per-turn receipt, never prompt text, and `tests/property/scope-ledger.property.test.mjs`
-asserts the collapse and the untouched prefix. The flag is refreshed
-synchronously by `observeActualModel`, `onMessage`, `resetWatermark` and
-`rebase`, so the projection always describes the last measured response.
+The signal is a hard mode, not a paragraph. `Station.contextNudgeArmed(ctx)`
+evaluates live on demand and feeds `contextOverHalf` into `projectCapabilities`,
+collapsing the scope to `CONTEXT_LIMIT` (`scope_return` alone in `api`) while
+keeping the system prompt prefix byte-identical.
 
 ## Probe timing and prefix cache
 

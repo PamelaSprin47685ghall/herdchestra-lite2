@@ -222,7 +222,7 @@ function serializeStateWith(state, serializeBrackets, _includeAmends = true, sha
 // -- Birth baseline and host boundary --------------------------------------
 //
 // Both persist with the state so a reload restores what the session was born
-// with. The nudge midpoint is `(window - birth) / 2 + birth`, so
+// with. The 50% Zeno midpoint is `(window - birth) / 2 + birth`, so
 // re-baselining on reload would ratchet the threshold up on every restart.
 
 const LEGACY_HOST_BOUNDARY = Symbol("herd.legacyHostBoundaryUnknown");
@@ -328,18 +328,9 @@ export function deserializeState(input) {
     // A tree whose queues and levels do not pair is not partially loadable, so
     // it is dropped whole.
     if (!restoredBrackets.ok) return createState();
-    // A snapshot written before the birth baseline was persisted kept the
-    // same number in the root directory meta, so a reload migrates from
-    // there. An explicit `null` is a real reset and must win over that older
-    // copy; migration only runs when this snapshot lacks the property.
-    const hasPersistedBaseline = Object.hasOwn(data, "contextBaselineTokens");
-    const contextBaselineTokens = hasPersistedBaseline
-      ? validContextBaselineTokens(data.contextBaselineTokens)
-      : validContextBaselineTokens(
-          restoredBrackets.ledger && restoredBrackets.ledger.root
-            ? restoredBrackets.ledger.root.dirContextTokens
-            : null,
-        );
+    const contextBaselineTokens = validContextBaselineTokens(
+      data.contextBaselineTokens,
+    );
     // A snapshot written before the boundary key was persisted cannot say
     // which boundary the previous process already absorbed.
     const hasPersistedBoundary = Object.hasOwn(data, "hostBoundaryKey");

@@ -320,7 +320,7 @@ export class SessionStation {
 			actualModelOf: (ctx) => actualModel(ctx, this.host),
 			usage: this.host?.accounting?.usage ?? null,
 			pricing: this.host?.accounting?.pricing ?? null,
-			window: () => this.contextWindowTokens(),
+			window: (ctx) => this.contextWindowTokens(ctx),
 		});
 		this.usage.restoreFromBranch(this.manager);
 		// The composition root builds one complete bundle; bind each
@@ -535,7 +535,7 @@ export class SessionStation {
 		if (!ledger) return;
 		const key = modelKey(live);
 		const thinkingLevel = this.host?.model?.thinkingOf?.(ctx) ?? null;
-		const window = this.contextWindowTokens();
+		const window = this.contextWindowTokens(ctx);
 		const ownerId = this.forkOwnerId();
 		if (ownerId === null) {
 			updateRootMeta(ledger, {
@@ -560,15 +560,12 @@ export class SessionStation {
 		const ownerId = this.forkOwnerId();
   		if (ownerId === null) {
   			const baseline = this.usage?.baselineTokens;
-  			const seededDirBaseline =
-  				ledger.root?.dirContextTokens == null && Number.isFinite(baseline);
+  			const dirBase = Number.isFinite(baseline) ? baseline : occupancy;
+  			const seededDirBaseline = ledger.root?.dirContextTokens == null;
   			updateRootMeta(ledger, {
   				contextTokens: occupancy,
-  				...(seededDirBaseline ? { dirContextTokens: baseline } : {}),
+  				...(seededDirBaseline ? { dirContextTokens: dirBase } : {}),
   			});
-  			// The usage ledger persists before this write, so the directory copy of
-  			// the birth needs its own flush: a process that exits after its first
-  			// response must still restore that birth instead of re-measuring one.
   			if (seededDirBaseline) this.persist();
   		} else {
 			updateRecordSnapshot(ledger, ownerId, {
@@ -794,12 +791,15 @@ export class SessionStation {
 	 * the receipt projection all read this method instead of each resolving
 	 * the catalog in its own order.
 	 */
-	contextWindowTokens() {
-		return resolveContextWindow(this);
+	contextWindowTokens(ctx = null) {
+		return resolveContextWindow(this, ctx);
 	}
 
-	/** True when the next request must carry the return nudge. */
-	contextNudgeArmed() {
+	/** True when the next request must enter CONTEXT_LIMIT (>50% of active window). */
+	contextNudgeArmed(ctx = null) {
+		if (typeof this.usage?.isContextLimitArmed === "function") {
+			return this.usage.isContextLimitArmed(ctx);
+		}
 		return this.usage?.contextNudge === true;
 	}
 
@@ -866,7 +866,7 @@ export class SessionStation {
 			featureScope: this.state?.features?.scope ?? "hard",
 			unreceived: ledger ? unreceivedChildren(ledger, ownerId ?? "root").length : 0,
 			canStop: this.state?.relay?.canStop === true,
-			contextOverHalf: this.contextNudgeArmed(),
+			contextOverHalf: this.contextNudgeArmed(ctx),
 			abandoned,
 			remaining: forkRemaining(record),
 			selfPath,

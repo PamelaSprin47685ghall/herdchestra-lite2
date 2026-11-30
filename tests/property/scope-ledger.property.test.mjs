@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { truncateForHostBoundary } from "../../src/scope/accounting.mjs";
-import { contextMidpoint, contextNudgeArmed } from "../../src/scope/context-nudge.mjs";
+import { contextMidpoint, contextNudgeArmed, DEFAULT_CONTEXT_WINDOW } from "../../src/scope/context-nudge.mjs";
 import {
 	abandon,
 	assertPairing,
@@ -290,7 +290,7 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 		);
 	});
 
-	test("LD-11: contextMidpoint 落在开区间 (baseline, window)，contextNudgeArmed 严格大于才触发", () => {
+	test("LD-11: contextMidpoint 落在开区间 (baseline, window)，contextNudgeArmed 严格大于才触发且缺失基线/窗口安全兜底", () => {
 		fc.assert(
 			fc.property(
 				fc.integer({ min: 0, max: 100_000 }),
@@ -309,6 +309,9 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 		expect(contextMidpoint({ baseline: 5000, window: 5000 })).toBeNull();
 		expect(contextMidpoint({ baseline: 6000, window: 5000 })).toBeNull();
 		expect(contextNudgeArmed({ occupancy: NaN, baseline: 100, window: 1000 })).toBe(false);
+		// Missing baseline degrades conservatively to 0; missing window degrades to 200k
+		expect(contextNudgeArmed({ occupancy: DEFAULT_CONTEXT_WINDOW * 0.5 + 1, baseline: null, window: null })).toBe(true);
+		expect(contextNudgeArmed({ occupancy: DEFAULT_CONTEXT_WINDOW * 0.5, baseline: null, window: null })).toBe(false);
 	});
 
 	test("LD-12: usage-ledger 指纹 memo 在任意就地变异后与全新计算完全一致", () => {

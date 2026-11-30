@@ -85,19 +85,21 @@ export function observeActualModel(station, ctx) {
 	if (!key) return;
 	station.usage.lastCtxModel = live;
 	const { state } = station;
-	// A model switch moves the input limit, so the nudge decision is re-read
-	// against the new window before the next request is assembled. Without this
-	// the scope would keep the verdict of a limit it no longer runs under until
-	// its next measured response.
-	station.usage.refreshContextNudge?.();
+	// Persist the observed model before refreshing context limits and directory
+	// metadata so every downstream reader sees the new model consistently.
+	let changed = false;
+	if (!state.modelRecovery && !modelSwitchBusy(station.rewindState())) {
+		const spec = liveSelector(ctx, key, host);
+		if (!(state.baseModelKey === key && (spec === key || state.baseModelSpec === spec))) {
+			setChoice(state, null, spec, key);
+			changed = true;
+		}
+	}
+	// A model switch moves the input limit, so the 50% handoff verdict is
+	// re-read immediately against the new window before the next request.
+	station.usage.refreshContextNudge?.(ctx);
 	station.noteDirectoryModel?.(ctx, live);
-	// A queued or in-flight switch owns the next choice; observing the live model
-	// mid-switch would overwrite the target the ticket is about to apply.
-	if (state.modelRecovery || modelSwitchBusy(station.rewindState())) return;
-	const spec = liveSelector(ctx, key, host);
-	if (state.baseModelKey === key && (spec === key || state.baseModelSpec === spec)) return;
-	setChoice(state, null, spec, key);
-	station.persist();
+	if (changed) station.persist();
 }
 
 export function queueModelSwitch(station, target, fallback, scopeId, recovery = false) {
@@ -147,15 +149,16 @@ export function reconcileActualModel(station, ctx, req, outcome) {
 	if (station.state.epoch !== req.epoch) return key;
 	if (live) {
 		station.usage.lastCtxModel = live;
-		// The switch landed on a different limit, so the nudge verdict follows
-		// the model that is actually running.
-		station.usage.refreshContextNudge?.();
 	}
 	const observedSpec = key ? liveSelector(ctx, key, station.host) : null;
 	const spec = observedSpec && observedSpec !== key ? observedSpec :
 		outcome?.ok ? req.targetSpec : key === req.fallbackKey ? req.fallbackSpec : key;
 	if (key) setChoice(station.state, null, spec ?? key, key);
 	station.state.modelRecovery = null;
+	if (live) {
+		station.usage.refreshContextNudge?.(ctx);
+		station.noteDirectoryModel?.(ctx, live);
+	}
 	station.persist();
 	return key ?? "unknown";
 }

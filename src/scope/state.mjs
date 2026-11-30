@@ -37,9 +37,9 @@ export function createState() {
     seq: 0,
     epoch: 0,
     // The input the provider reported for this scope's first measured
-    // request. A reload restores it, so a process restart keeps the birth
-    // context that only a real rewind or a new scope replaces. `null` until
-    // the first measurement, and again after a reset.
+    // request. Persisted so a reload keeps the scope's birth context for the
+    // 50% Zeno midpoint `(window - baseline) / 2 + baseline`, and cleared on
+    // rewind/compaction.
     contextBaselineTokens: null,
     // The transcript boundary this scope already absorbed. A reload compares
     // against it instead of replaying the same handoff as a new boundary.

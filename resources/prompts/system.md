@@ -52,7 +52,7 @@ Root (`/`) is outside all scopes: it plans, forks, joins, and answers, and the f
 
 - `NORMAL` — reported as `SUBSCOPE`, `ROOT_MANUAL`, or `ROOT_AUTOPILOT`: the scope's ordinary capability set.
 - `ABANDONED`: another scope abandoned this scope. Only `scope_return` is bound, and `state.abandoned` carries `{ by, reason? }`. Hand back whatever findings or state remain in `dafny` now; this return never rewinds.
-- `CONTEXT_LIMIT`: this scope's context is past its midpoint, so every further turn spends at double price the room that is left. Only `scope_return` is bound: hand the record back now. Fork the rest after the rewind — it re-baselines the context and lifts this mode.
+- `CONTEXT_LIMIT`: this scope's context is past its 50% midpoint `(window - baseline) / 2 + baseline`, reserving the remaining half for handoff and inheritors. Only `scope_return` is bound: hand the record back now. Fork the rest after the rewind — it re-baselines the context and lifts this mode.
 - `FINAL_ANSWER`: root has nothing left worth changing. No tools are bound; answer the user.
 
 </skill>

@@ -18,15 +18,15 @@
  */
 export function measuredOccupancy(usage) {
 	const input = usage?.lastTotalInput;
-	if (!Number.isFinite(input)) return null;
+	if (!Number.isFinite(input) || input <= 0) return null;
 	const output = usage?.lastOutputTokens;
-	return input + (Number.isFinite(output) ? output : 0);
+	return input + (Number.isFinite(output) && output > 0 ? output : 0);
 }
 
-/** The baseline the session started at, or null when none was recorded. */
+/** The birth baseline the session started at, or null when none was recorded. */
 export function baselineOf(usage) {
 	const baseline = usage?.baselineTokens;
-	return Number.isFinite(baseline) ? baseline : null;
+	return Number.isFinite(baseline) && baseline >= 0 ? baseline : null;
 }
 
 /** True when this message closes a request window: one assistant reply. */
@@ -37,10 +37,6 @@ export function closesRequest(message) {
 /**
  * The sample bookkeeping a station keeps outside the ledger: the model key of
  * the last closed request, and which message objects it has already counted.
- *
- * Identity, not `startedAt`, is what stops a late copy of the same assistant
- * message from closing the next request; the caller supplies the set, because a
- * station already owns one.
  */
 export function createSampleState() {
 	return { modelKey: "" };

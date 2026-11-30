@@ -32,7 +32,7 @@ This scope was abandoned by `{{by}}`{{reasonClause}}. Only `scope_return` is bou
 
 ## mode.context-limit
 
-Context is past its midpoint; only `scope_return` is bound. Hand the record back now with the oath `continue`; fork the rest after the rewind, which re-baselines the context and restores no budget.
+Context is past its 50% midpoint; only `scope_return` is bound. Hand the record back now with the oath `continue`; fork the rest after the rewind, which re-baselines the context and restores no budget.
 
 ## mode.final-answer
 

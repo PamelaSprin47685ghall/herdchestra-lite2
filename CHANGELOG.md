@@ -4,6 +4,30 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.1.0] — 2026-11-30
+
+### Added
+
+- `scope_join` accepts an optional `craftsmanship` boolean. Supplying it at all —
+  `true` or `false` — disables the reviewer-only short circuit, so the call may
+  park until the reviewer finishes. Omit it in every ordinary case; a null,
+  `undefined`, or non-boolean value counts as omitted.
+
+### Changed
+
+- A join whose only outstanding children are running reviewers returns the
+  `JOIN_REVIEWER_ASYNC` notice at once instead of blocking the turn, and the
+  branch clock keeps running while a lone reviewer is outstanding. Read the
+  notice, then join again after the reviewer seals.
+- The first-call verdict for `scope_join` comes from the frame the station
+  records (`isFirstJoinInTurn`, `turnFirstFrame`) instead of a scan of the
+  transcript for the assistant message. A join that is not the turn's first tool
+  call is refused with `JOIN_NOT_FIRST_CALL` before any record is taken.
+- A soft user steer no longer closes the running `js` beat synchronously. The
+  steer is queued first and the beat awaits `closing` / `steerClosing`, so a
+  clean result is still delivered; `scope_join` reports `JOIN_SHORT_CIRCUITED`
+  for a soft interrupt and `JOIN_INTERRUPTED` for a hard one.
+
 ## [12.0.0] — 2026-11-29
 
 ### Breaking

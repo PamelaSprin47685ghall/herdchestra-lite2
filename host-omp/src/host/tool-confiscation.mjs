@@ -1,26 +1,24 @@
-// Tool confiscation: the host hides every native and MCP tool from the model
-// and leaves exactly one — the core's `js` tool.
+// Tool wrapper & fallback surface: native and MCP tools stay visible in
+// `agent.state.tools` alongside `js`, but their visible descriptions declare
+// them as thin wrappers of `api.<name>` in the `js` runtime whose availability
+// strictly mirrors the current turn's `js` REPL probe.
 //
-// The model then reaches its old tools as async methods on the `api` object the
-// js ticket builds inside the vm. That is what makes a turn's capability set
-// visible and enforceable: a tool the model must not use is not merely advised
-// against, it is absent from the object and from the printed REPL probe.
-//
-// Nothing is destroyed by hiding it. The snapshot taken here is what keeps the
-// hidden tools alive for two consumers:
-//   - `listSpecs` feeds the static `.d.ts` compiler, so the model still reads
-//     every tool's signature (in the fixed system prompt, never per turn), and
-//   - `execute` routes an `api.<name>()` call from inside the vm back to the
-//     real tool. Control-plane names never arrive here: the core's catalog
-//     dispatches `scope_*` one-to-one first.
+// Under the hood, `js` is the real wrapper:
+//   - `listSpecs` feeds the static `.d.ts` compiler using each tool's saved
+//     original description so the system prompt keeps full documentation.
+//   - `gateway.execute` routes an `api.<name>()` call from inside the `js` vm
+//     straight to the underlying tool (with write serialization).
+//   - Direct calls to a native/MCP tool pass through one gate on every agent,
+//     read-only included, that checks the current turn's `js` capability
+//     projection (`station.peekProjection`, never staged): if `api.<name>` is
+//     unavailable this turn, the call fails closed without running the tool;
+//     if available, it executes as a fallback. The projection is the only
+//     admission source, so an absent `api.bash` means a direct `bash` call
+//     fails. Beat accounting stays with `jsTicket`: a direct call never begins
+//     or settles a beat.
 //
 // Identity is the agent, not the session: a session can be rebound, an agent
 // owns one tool list for its whole life.
-//
-// A write reaches this module by two roads: the gateway below, and a native tool
-// invoked straight from the host (the `eval` bridge, or an agent the policy does
-// not disarm). Both roads must pass the same file queue, so a write tool is also
-// wrapped in place the first time it becomes visible here.
 
 import { sessionOf, jsonSchemaOf, cwdOf } from "./adapter.mjs";
 import { abortedError, isWriteTool, serializeWrite } from "./write-serialization.mjs";
@@ -28,18 +26,37 @@ import { record } from "./diagnostics.mjs";
 import { executeWrappedGoalTool } from "./tickets/goal.mjs";
 
 const JS_TOOL_NAME = "js";
-// `src/core/policy.mjs` classifies an omp builtin read-only subagent as this.
-// Such an agent never carries the core's `js` tool, and it keeps its own tools
-// untouched: the check is a second fence, not the only one.
 
-/** agent -> Map<toolName, tool>, captured the first time that agent was hidden. */
+/** agent -> Map<toolName, { tool, original: { description, execute } }>. */
 const CONFISCATED = new WeakMap();
 
-/** Tool objects whose `execute` this module already wrapped. */
+/** Original `{ description, execute }` captured once per tool object before any mutation. */
+const ORIGINALS = new WeakMap();
+
+/** Tool objects whose `execute` has been wrapped with the write-serialization lock. */
 const WRAPPED_WRITE_TOOLS = new WeakSet();
 
-/** Wrapper functions, so a copied tool object is still recognized as wrapped. */
+/** Tool objects whose `execute` has been wrapped with the direct-call availability gate. */
+const WRAPPED_DIRECT_TOOLS = new WeakSet();
+
+/** Wrapper functions created here, so a copied tool object is still recognized. */
 const WRAPPED_EXECUTES = new WeakSet();
+
+/** Visible description shown on a native/MCP tool in any agent with a `js` tool. */
+export function wrapperDescription(name) {
+	return (
+		`Wrapper of \`api.${name}\` in the \`js\` runtime (fallback for a single direct call; prefer \`js\` for multi-step or batched work). ` +
+		`Availability strictly follows the current turn's \`js\` REPL probe: if \`api.${name}\` is unavailable this turn, this tool is unavailable too and calling it will fail.`
+	);
+}
+
+function errorToolResult(code, text, extra = {}) {
+	return {
+		isError: true,
+		content: [{ type: "text", text }],
+		details: { code, ...extra },
+	};
+}
 
 function toolsOf(agent) {
 	const tools = agent?.state?.tools;
@@ -71,31 +88,42 @@ function toolCwdOf(tool) {
 	return null;
 }
 
-function isWrapped(tool) {
-	return typeof tool?.execute === "function" && WRAPPED_EXECUTES.has(tool.execute);
+function captureOriginal(tool) {
+	let original = ORIGINALS.get(tool);
+	if (!original) {
+		original = {
+			description: typeof tool?.description === "string" ? tool.description : "",
+			execute: tool?.execute,
+		};
+		ORIGINALS.set(tool, original);
+	}
+	return original;
+}
+
+function runUnderlying(name, tool, rawExecute, callId, args, signal, onUpdate, ctx) {
+	const run = () => {
+		if (signal?.aborted) throw abortedError(signal);
+		return rawExecute.call(tool, callId, args, signal, onUpdate, ctx);
+	};
+	if (!isWriteTool(name)) return run();
+	const cwd = cwdOf(ctx) ?? toolCwdOf(tool);
+	return serializeWrite(name, args, cwd, run, signal);
 }
 
 /**
- * Wrap one write tool's `execute` so a direct host call takes the file queue.
- *
- * The wrapper is added in place, because the host and the snapshot must keep
- * pointing at one tool object. A frozen tool is left alone rather than thrown
- * over: the gateway still serializes every call it dispatches itself.
+ * Wrap one write tool's `execute` so a direct host call takes the file queue
+ * (used only when an agent carries no `js` tool to gate its roster).
  */
 function wrapWriteTool(tool) {
 	if (!tool || typeof tool !== "object") return false;
-	if (WRAPPED_WRITE_TOOLS.has(tool)) return false;
+	if (WRAPPED_WRITE_TOOLS.has(tool) || WRAPPED_DIRECT_TOOLS.has(tool)) return false;
 	const name = tool.name;
 	if (!isWriteTool(name)) return false;
-	const rawExecute = tool.execute;
+	const original = captureOriginal(tool);
+	const rawExecute = original.execute;
 	if (typeof rawExecute !== "function" || WRAPPED_EXECUTES.has(rawExecute)) return false;
 	const wrapped = function execute(callId, args, signal, onUpdate, ctx) {
-		const run = () => {
-			if (signal?.aborted) throw abortedError(signal);
-			return rawExecute.call(this, callId, args, signal, onUpdate, ctx);
-		};
-		const cwd = cwdOf(ctx) ?? toolCwdOf(tool);
-		return serializeWrite(name, args, cwd, run, signal);
+		return runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
 	};
 	WRAPPED_EXECUTES.add(wrapped);
 	try {
@@ -118,110 +146,162 @@ function resolveStation(getEngine, ctx) {
 	try {
 		const engine = getEngine?.();
 		if (!engine) return null;
-		// Never create a station here. A `context` handler runs for every agent,
-		// and building a station for a foreign context would race the root
-		// station hook and leave a stray engine behind. Ask whether one already
-		// exists; the policy check simply has no opinion when it does not.
-  		if (typeof engine.hasStation === "function" && !engine.hasStation(ctx)) return null;
-  		// One read-only entry: `peekStation` never mints a station, so a foreign
-  		// context leaves the policy check with no opinion instead of racing the
-  		// root hook.
-  		if (typeof engine.peekStation === "function") return engine.peekStation(ctx) ?? null;
-  		// A double may predate the read-only entry; `hasStation` is still a
-  		// lookup, never a creation.
-  		if (typeof engine.station === "function" && engine.hasStation?.(ctx) !== false) {
-  			return engine.station(ctx) ?? null;
-  		}
+		if (typeof engine.hasStation === "function" && !engine.hasStation(ctx)) {
+			return null;
+		}
+		if (typeof engine.peekStation === "function") {
+			return engine.peekStation(ctx) ?? null;
+		}
+		if (typeof engine.station === "function") {
+			return engine.station(ctx) ?? null;
+		}
 	} catch {
 		// A host without a station yet is treated as unguided, not as foreign.
 	}
 	return null;
 }
 
-function policyAllows(getEngine, ctx) {
+/**
+ * Wrap one managed tool's `execute` with the direct-call fallback gate.
+ *
+ * When invoked directly by the model (outside `js`), the gate checks the
+ * current turn's `js` capability projection (`peekProjection`, no staging):
+ * - if `api.<name>` is unavailable this turn (or the turn terminated), fail closed;
+ * - if `api.<name>` is available, run the underlying tool (with write locking
+ *   or goal wrapping). Beat accounting stays with `jsTicket`.
+ */
+function wrapDirectTool(tool, getEngine) {
+	if (!tool || typeof tool !== "object") return false;
+	const name = tool.name;
+	if (typeof name !== "string" || name === "" || name === JS_TOOL_NAME) return false;
+	const original = captureOriginal(tool);
 	try {
-		const engine = getEngine?.();
-		// The classification vocabulary belongs to the core; asking the engine
-		// keeps this file from carrying a second copy of the string.
-		if (typeof engine?.isReadOnlySubagent === "function") {
-			return !engine.isReadOnlySubagent(ctx);
-		}
-		const station = resolveStation(getEngine, ctx);
-		return !station || typeof station.policy !== "function";
+		tool.description = wrapperDescription(name);
 	} catch {
-		return true;
+		// A frozen tool object keeps its description; execution gating still applies if writable.
 	}
+	if (WRAPPED_DIRECT_TOOLS.has(tool)) return true;
+	if (WRAPPED_WRITE_TOOLS.has(tool)) {
+		// An earlier write-serialization pass installed the queue. Restore the
+		// raw execute so this gate's `runUnderlying` applies that queue itself
+		// instead of nesting two locks around one call.
+		try {
+			tool.execute = original.execute;
+		} catch {
+			return false;
+		}
+		WRAPPED_WRITE_TOOLS.delete(tool);
+	}
+	const rawExecute = original.execute;
+	if (typeof rawExecute !== "function") return false;
+
+	const wrapped = async function execute(callId, args, signal, onUpdate, ctx) {
+		const station = resolveStation(getEngine, ctx);
+		if (!station) {
+			return errorToolResult(
+				"TOOL_UNAVAILABLE",
+				`Tool "${name}" is unavailable: no station is bound to this context.`,
+				{ tool: name },
+			);
+		}
+		if (station.isTurnTerminated?.()) {
+			return errorToolResult(
+				"TURN_TERMINATED",
+				`Turn already terminated by scope_return: "${name}" is no longer available.`,
+				{ tool: name },
+			);
+		}
+		const projection =
+			typeof station.peekProjection === "function"
+				? station.peekProjection(ctx)
+				: typeof station.projectionFor === "function"
+					? station.projectionFor(ctx)
+					: null;
+		const allowed = Array.isArray(projection?.tools) && projection.tools.includes(name);
+		if (!allowed) {
+			return errorToolResult(
+				"TOOL_UNAVAILABLE",
+				`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
+				{ tool: name, mode: projection?.mode ?? null },
+			);
+		}
+		// Beat accounting belongs to `jsTicket` alone. A direct call must never
+		// begin or settle a beat, or N direct calls would bill N turns.
+		if (name === "goal") {
+			return await executeWrappedGoalTool(
+				args,
+				ctx,
+				station,
+				{ execute: (...rest) => rawExecute.apply(this, rest) },
+				{ callId, signal, onUpdate },
+			);
+		}
+		return await runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
+	};
+
+	WRAPPED_EXECUTES.add(wrapped);
+	try {
+		tool.execute = wrapped;
+	} catch {
+		return false;
+	}
+	if (tool.execute !== wrapped) return false;
+	WRAPPED_DIRECT_TOOLS.add(tool);
+	return true;
 }
 
 /**
- * Hide every tool but `js` on this agent and return the snapshot of the rest.
- * Returns null when the agent is not ours to disarm, or when confiscation is
- * refused — in both cases the tool list is left exactly as the host built it.
+ * Snapshot every non-`js` tool on any agent, rewrite its visible
+ * description to point to `api.<name>`, and install the direct-call gate
+ * while keeping all tools visible in `agent.state.tools`.
  */
-function confiscate(agent, allowed) {
-	if (!agent || !allowed) return null;
+function confiscate(agent, getEngine) {
+	if (!agent) return null;
 	const tools = toolsOf(agent);
 	if (!tools) return null;
 	const jsTool = tools.find((tool) => tool?.name === JS_TOOL_NAME);
-	// The core's `js` tool present is the proof this session is managed by this
-	// extension. Without it the agent belongs to the host or a sibling
-	// extension, and its tools must stay exactly as they are.
 	if (!jsTool) return null;
 	let snapshot = CONFISCATED.get(agent);
 	if (!snapshot) {
 		snapshot = new Map();
 		CONFISCATED.set(agent, snapshot);
 	}
-	// More than one tool means the host rebuilt this turn's roster: an official
-	// goal transition adds or removes `goal`. Reconcile the snapshot with that
-	// roster so a tool the host withdrew cannot stay callable through `api`.
-	if (tools.length > 1) {
-		const visible = new Set();
-		for (const tool of tools) {
-			if (tool === jsTool || typeof tool?.name !== "string" || tool.name === "") continue;
-			visible.add(tool.name);
-			wrapWriteTool(tool);
-			snapshot.set(tool.name, tool);
-		}
-		for (const name of [...snapshot.keys()]) {
-			if (!visible.has(name)) snapshot.delete(name);
-		}
-		agent.state.tools = [jsTool];
+	const visible = new Set();
+	for (const tool of tools) {
+		if (tool === jsTool || typeof tool?.name !== "string" || tool.name === "") continue;
+		visible.add(tool.name);
+		const original = captureOriginal(tool);
+		wrapDirectTool(tool, getEngine);
+		snapshot.set(tool.name, { tool, original });
+	}
+	for (const name of [...snapshot.keys()]) {
+		if (!visible.has(name)) snapshot.delete(name);
 	}
 	return snapshot;
 }
 
-/** Snapshot this agent's tools, confiscating now if that has not happened. */
+/** Snapshot this agent's tools, preparing wrappers if that has not happened. */
 function snapshotFor(getEngine, ctx) {
 	const agent = agentOf(ctx);
 	if (!agent) return null;
 	const existing = CONFISCATED.get(agent);
 	if (existing) return existing;
-	return confiscate(agent, policyAllows(getEngine, ctx));
+	return confiscate(agent, getEngine);
 }
 
 /**
- * Confiscate on every request boundary.
+ * Prepare tool wrappers on every request boundary.
  *
  * `before_agent_start` and `context` both fire after the host has rebuilt its
- * tool list for the turn, which is exactly when a native or MCP tool would
- * reappear. Registering on both makes the hiding idempotent per turn instead of
- * hoping one event always precedes the request.
- */
-/**
- * Re-run confiscation for one context. A preload that adds `goal` to the live
- * roster grows the snapshot immediately, so no later hook can observe a
- * half-updated tool list.
+ * tool list for the turn. Re-running here keeps the snapshot, descriptions,
+ * and direct-call gates aligned with the live roster.
  */
 export function confiscateContext(getEngine, ctx) {
 	try {
 		const agent = agentOf(ctx);
-		const allowed = policyAllows(getEngine, ctx);
-		// Wrap before hiding: a managed agent's write tools leave the visible
-		// list but stay reachable through the snapshot and through the host's
-		// own bridge, and both must find the queue.
-		wrapWriteTools(agent);
-		return confiscate(agent, allowed);
+		const snapshot = confiscate(agent, getEngine);
+		if (!snapshot) wrapWriteTools(agent);
+		return snapshot;
 	} catch (error) {
 		record("activation", error, { phase: "tool-confiscation" });
 		return null;
@@ -237,7 +317,7 @@ export function installToolConfiscation(pi, getEngine = () => null) {
 		try {
 			pi.on(event, apply);
 		} catch {
-			// A host that refuses one event still hides on the others.
+			// A host that refuses one event still prepares wrappers on the others.
 		}
 	}
 }
@@ -246,28 +326,30 @@ export function installToolConfiscation(pi, getEngine = () => null) {
  * The host-side tool surface the core sees.
  *
  * `listSpecs` and `execute` are the two contract entries
- * (`HOST_CONTRACT.tools`). Every function is safe to call before the engine
- * exists: a spec list degrades to empty and a dispatch to a hidden tool throws
- * a plain error the script can catch.
+ * (`HOST_CONTRACT.tools`). `listSpecs` reports each tool's saved original
+ * description for the static `.d.ts` block, and `execute` invokes the
+ * underlying tool directly for `js` (`api.<name>()`).
  */
 export function createToolGateway(getEngine = () => null) {
-	function toolFor(ctx, name) {
+	function entryFor(ctx, name) {
 		const snapshot = snapshotFor(getEngine, ctx);
 		const fromSnapshot = snapshot?.get(name);
 		if (fromSnapshot) return fromSnapshot;
 		const tools = toolsOf(agentOf(ctx));
-		return tools?.find((tool) => tool?.name === name) ?? null;
+		const tool = tools?.find((item) => item?.name === name) ?? null;
+		if (!tool) return null;
+		return { tool, original: captureOriginal(tool) };
 	}
 
 	function listSpecs(ctx) {
 		const snapshot = snapshotFor(getEngine, ctx);
 		const specs = [];
 		if (!snapshot) return specs;
-		for (const [name, tool] of snapshot) {
+		for (const [name, entry] of snapshot) {
 			specs.push({
 				name,
-				description: typeof tool?.description === "string" ? tool.description : "",
-				parameters: jsonSchemaOf(tool) ?? { type: "object" },
+				description: entry?.original?.description ?? "",
+				parameters: jsonSchemaOf(entry?.tool) ?? { type: "object" },
 			});
 		}
 		// Sorted here as well as in the compiler: a stable list keeps the
@@ -281,41 +363,29 @@ export function createToolGateway(getEngine = () => null) {
 			throw new Error("Tool dispatch requires a tool name.");
 		}
 		const engine = getEngine?.() ?? null;
-		// This gateway is the host contract's `execute`, so it must answer a
-		// control-plane name even when the caller bypassed the core funnel in
-		// `catalog.mjs`. A missing `coreTools` is a wiring gap, not a model
-		// error, so it is reported as an unavailable tool rather than a crash.
 		const control = name.startsWith("scope_") ? engine?.coreTools?.[name] ?? null : null;
-		const tool = control ?? toolFor(ctx, name);
-		// The official goal is one host tool with a runtime-backed surface. It
-		// stays inside the `js` call: the model reaches it as `api.goal`, never
-		// as a second top-level tool.
-		if (name === "goal" && !control) {
+		if (control && typeof control.execute === "function") {
+			if (signal?.aborted) throw abortedError(signal);
+			return control.execute(callId, args, signal, onUpdate, ctx);
+		}
+		const entry = entryFor(ctx, name);
+		const tool = entry?.tool ?? null;
+		const rawExecute = entry?.original?.execute ?? tool?.execute;
+		if (name === "goal") {
 			return executeWrappedGoalTool(
 				args,
 				ctx,
 				engine?.peekStation?.(ctx) ?? null,
-				tool && typeof tool.execute === "function" ? tool : null,
+				typeof rawExecute === "function"
+					? { execute: (...rest) => rawExecute.apply(tool, rest) }
+					: null,
 				{ callId, signal, onUpdate },
 			);
 		}
-		if (!tool || typeof tool.execute !== "function") {
+		if (!tool || typeof rawExecute !== "function") {
 			throw new Error(`Tool "${name}" is not available in this turn.`);
 		}
-		// The live `ctx` travels through untouched: the host's UI fences
-		// (approval dialogs, web/TUI racing) are bound to it.
-		const run = () => {
-			if (signal?.aborted) throw abortedError(signal);
-			return tool.execute(callId, args, signal, onUpdate, ctx);
-		};
-		// A read-modify-write of one file loses the earlier write when two run
-		// at once, and both report success. Serialize the write-class tools per
-		// resolved path; reads and distinct paths keep running in parallel.
-		if (!isWriteTool(name)) return run();
-		// A wrapped tool takes its own lock. Taking the lock here as well would make
-		// the call wait for itself.
-		if (isWrapped(tool)) return run();
-		return serializeWrite(name, args, cwdOf(ctx), run, signal);
+		return runUnderlying(name, tool, rawExecute, callId, args, signal, onUpdate, ctx);
 	}
 
 	return { listSpecs, execute };

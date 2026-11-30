@@ -24,7 +24,7 @@
  * - `pi.sendUserMessage(text, { deliverAs: "steer" })` queues a user prompt.
  */
 
-  import { roleOfPath } from "../scope/roles.mjs";
+  import { ROLE_INSPECTOR, roleOfPath } from "../scope/roles.mjs";
   import {
   	chargeBranch,
 	createBracketLedger,
@@ -63,6 +63,7 @@ import {
 	agentPolicy,
 	hasSessionInit,
 	MAIN_AGENT,
+	READ_ONLY_SUBAGENT,
 	READ_WRITE_SUBAGENT,
 } from "../core/policy.mjs";
 import { PORT_NAMES } from "../core/ports/registry.mjs";
@@ -921,6 +922,7 @@ export class SessionStation {
 		for (const spec of Array.isArray(specs) ? specs : []) {
 			if (typeof spec?.name === "string" && spec.name !== "") hostToolNames.push(spec.name);
 		}
+		const readOnly = this.policy(ctx) === READ_ONLY_SUBAGENT;
 		let clock = null;
 		try {
 			clock = typeof this.clockPort === "function" ? (this.clockPort() ?? null) : null;
@@ -939,7 +941,12 @@ export class SessionStation {
 			abandoned,
 			remaining: clock ? forkRemaining(record, Date.now(), clock) : null,
 			selfPath,
-			role: selfPath === "/" ? "manager" : (record?.role ?? roleOfPath(selfPath)),
+			readOnly,
+			role: readOnly
+				? ROLE_INSPECTOR
+				: selfPath === "/"
+					? "manager"
+					: (record?.role ?? roleOfPath(selfPath)),
 			scopesDelta,
 			runningByRole,
 			_currentDir: currentDir,
@@ -1030,18 +1037,28 @@ export class SessionStation {
 	}
 
 	/** The frozen projection for this beat. */
-	projectionFor(ctx) {
+	projectionFor(ctx, options) {
+		const stage = options?.stage !== false;
 		const snapshot = this.capabilitySnapshot(ctx);
 		// One projection, one call site (`domain/projection.mjs`); the printed
 		// directory snapshot is staged there so the receipt cannot re-derive it.
 		const projection = project(snapshot);
-		stageDirMeta(this.projectionState(), snapshot);
+		if (stage) stageDirMeta(this.projectionState(), snapshot);
 		return projection;
 	}
 
-	/** The cache signature only; no side effects. */
+	/**
+	 * The same projection without advancing the printed-tree baseline. A direct
+	 * host-tool call reads availability from here: it is a probe answer, not a
+	 * turn boundary, so it must not stage directory metadata.
+	 */
+	peekProjection(ctx) {
+		return this.projectionFor(ctx, { stage: false });
+	}
+
+	/** The cache signature only; no staging. */
 	capSignature(ctx) {
-		return this.projectionFor(ctx).signature;
+		return this.peekProjection(ctx).signature;
 	}
 
 	/**

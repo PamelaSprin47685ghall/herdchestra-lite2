@@ -1,12 +1,12 @@
 // The js tool's wire schema and the static `.d.ts` compiler.
 //
-// `js` is the only tool the model ever sees. Everything else -- host tools,
-// MCP tools, and the scope control plane -- is reachable as async methods on
-// the `api` object inside the vm. Their documentation is compiled once from
-// the tools' own JSON schemas into a deterministic TypeScript declaration
-// block embedded in the managed system prompt. One source, zero drift:
-// schemas are never described twice, and a host adding a tool updates the
-// declarations for free.
+// `js` is the primary entry. Host and MCP tools stay visible as thin wrappers
+// whose availability mirrors the current turn's `js` projection; the scope
+// control plane is reachable only as async methods on the `api` object inside
+// the vm. Their documentation is compiled once from the tools' own JSON
+// schemas into a deterministic TypeScript declaration block embedded in the
+// managed system prompt. One source, zero drift: schemas are never described
+// twice, and a host adding a tool updates the declarations for free.
 //
 // `goal` is the exception the host adds and removes at runtime. It is omitted
 // from the dynamic `toolSpecs` rendering and declared statically in the

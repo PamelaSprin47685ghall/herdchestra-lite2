@@ -4,6 +4,34 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.2.0] — 2026-11-30
+
+### Added
+- Host tools stay visible in `agent.state.tools` as thin wrappers whose
+  descriptions serialize the same `api.<name>` signatures the `js` tool
+  exposes. A direct call is admitted only when the name appears in the
+  current turn's `js` projection, so an unavailable `api.<name>` always
+  means the same direct tool call is denied.
+- Read-only subagents now project the inspector tool set themselves: the
+  capability snapshot marks them read-only and `projectCapabilities`
+  keeps only read-only host tools. Their `api` probe lists no `bash`,
+  `eval`, `task`, or write tool, and the direct gate denies those names
+  from the same projection.
+
+### Changed
+- `projectionFor` accepts a no-stage option and `peekProjection` reads a
+  capability snapshot without staging directory metadata.
+- `js` remains the primary entry and the sole owner of beat accounting:
+  direct tool calls record no beat and charge no budget.
+- A direct call with no station bound to its context fails closed; the
+  station is never created from the context handler.
+- Wrapper, write-serialization, and denial states are mutually exclusive.
+
+### Fixed
+- Restores the wrapper/fallback semantics removed in 12.0.0 without
+  reviving their escape hatches: no hardcoded tool denylist, no second
+  beat, no station creation from a context handler.
+
 ## [12.1.2] — 2026-11-30
 
 ### Changed

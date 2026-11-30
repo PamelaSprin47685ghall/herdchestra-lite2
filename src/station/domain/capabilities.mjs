@@ -8,7 +8,13 @@
 
 import { createHash } from "node:crypto";
 import { deadlineInfo } from "../../scope/clock.mjs";
-import { ROLE_CAPACITY, ROLE_MANAGER, ROLE_REVIEWER, roleTools } from "../../scope/roles.mjs";
+import {
+	ROLE_CAPACITY,
+	ROLE_INSPECTOR,
+	ROLE_MANAGER,
+	ROLE_REVIEWER,
+	roleTools,
+} from "../../scope/roles.mjs";
 import { renderYamlView } from "../../format/yaml-view.mjs";
 import { formatUnits as formatAmount } from "../../core/primitives.mjs";
 
@@ -92,6 +98,7 @@ function idleHandsSummary(runningByRole) {
  */
 export function projectCapabilities({
 	isChild = false,
+	readOnly = false,
 	role = null,
   	autopilot = false,
   	goalFallback = false,
@@ -125,9 +132,20 @@ export function projectCapabilities({
 	} else if (contextOverHalf) {
 		mode = "CONTEXT_LIMIT";
 		tools = ["scope_return"];
-	} else if (!isChild && canStop === true) {
+	} else if (!isChild && readOnly !== true && canStop === true) {
 		mode = "FINAL_ANSWER";
 		tools = [];
+	} else if (readOnly === true) {
+		// A read-only subagent is not a scope: its api is exactly the host's
+		// read tier, so `api.bash` cannot exist and a direct call cannot pass.
+		mode = "SUBSCOPE";
+		const set = new Set();
+		for (const name of roleTools(ROLE_INSPECTOR, hostToolNames)) {
+			if (typeof name !== "string" || name === "") continue;
+			if (EXCLUDED_HOST_TOOLS.has(name)) continue;
+			set.add(name);
+		}
+		tools = [...set].sort();
 	} else {
 		mode = isChild ? "SUBSCOPE" : autopilot ? "ROOT_AUTOPILOT" : "ROOT_MANUAL";
   		const set = new Set(BASE_TOOLS);
@@ -160,9 +178,9 @@ export function projectCapabilities({
 	const state = {
 		mode,
 		...(typeof role === "string" && role !== "" ? { role } : {}),
-		scope: isChild ? selfPath : "/",
+		scope: isChild || readOnly ? selfPath : "/",
 		...(abandonedInfo ? { abandoned: abandonedInfo } : {}),
-		...(isChild
+		...(isChild || readOnly
 			? { remaining: remaining && typeof remaining === "object" ? remaining : {} }
 			: { autopilot: autopilot === true, canStop: canStop === true }),
 		unreceived: Number.isInteger(unreceived) ? unreceived : 0,

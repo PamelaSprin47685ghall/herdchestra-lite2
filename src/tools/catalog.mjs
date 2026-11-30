@@ -1,10 +1,11 @@
 // The tool catalog: the one tool this extension registers, fully bound.
 //
-// The model sees exactly one tool: `js`. Everything else — host tools, MCP
-// tools, the scope control plane — is an async method on the `api` object the
-// js ticket builds from the station's capability projection. The control plane
-// lives here as a plain function table; it is never registered with the host,
-// so no native tool name can leak back into the model's tool list.
+// The model's primary entry is `js`. Host and MCP tools stay visible as thin
+// wrappers gated by the same js capability projection; the scope control plane
+// is only an async method on the `api` object the js ticket builds from the
+// station's projection. The control plane lives here as a plain function
+// table; it is never registered with the host, so no native tool name can leak
+// back into the model's tool list.
 
 import { jsParameters } from "./js-protocol.mjs";
 import { jsTicket } from "./js-ticket.mjs";

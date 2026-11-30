@@ -4,11 +4,18 @@
 // admits it against the next model window, and renders the subscope's own record.
 
 import { forkOf } from "../scope/ledger-charge.mjs";
-import { releaseRecordText, takeReady, unreceivedChildren } from "../scope/ledger-brackets.mjs";
+import {
+  openChildren,
+  releaseRecordText,
+  takeReady,
+  unreceivedChildren,
+} from "../scope/ledger-brackets.mjs";
+import { allReviewerRecords } from "../scope/roles.mjs";
 import { publicScopeId } from "../scope/scope-id.mjs";
 import { errorResult, textResult } from "../tools/results.mjs";
 import { loadDoc, render } from "../prompts/index.mjs";
 import { toolCalls } from "../transcript/index.mjs";
+import { isFirstJoinInTurn } from "./domain/fork-join.mjs";
 import {
   admitJoin,
   frameOf,
@@ -21,21 +28,31 @@ import { processedOf } from "./domain/tool-call-ledger.mjs";
 
 const E = loadDoc("errors");
 
+/**
+ * A supplied `craftsmanship` flag — true or false — opts into blocking on a
+ * reviewer. Presence, not truthiness, is the signal: `false` also waits. A
+ * value of any other type, including `undefined`, counts as absent because the
+ * declared type is `craftsmanship?: boolean`.
+ */
+export function allowsReviewerWait(params) {
+	return params !== null && typeof params === "object" && typeof params.craftsmanship === "boolean";
+}
+
 export function handleJoinCall(station, call, options = {}) {
   const frame = frameOf(call);
-  const ownId = typeof call?.id === "string" ? call.id : frame;
-  const isLaterInnerCall = frame && ownId !== frame && ownId !== `${frame}#0`;
-  station.noteOuterToolFrame?.(frame);
+  station.recordFirstToolFrame?.(frame);
   const message = options.currentMessage ?? station.assistantForToolCall?.(frame)?.message;
-  const calls = message ? toolCalls(message) : [];
-  const isLaterOuterCall = calls.length > 0
-    ? calls[0].id !== frame
-    : station.isNonFirstOuterToolFrame?.(frame) === true;
-  if (isLaterInnerCall || isLaterOuterCall) {
-    return errorResult(
-      "JOIN_NOT_FIRST_CALL",
-      "The tool scope_join does nothing when it is not the first tool call in a turn.",
-    );
+  const messageFirstToolCallId = message ? (toolCalls(message)[0]?.id ?? null) : null;
+  if (
+    !isFirstJoinInTurn({
+      frameId: frame,
+      callId: typeof call?.id === "string" ? call.id : frame,
+      callIndex: Number.isInteger(call?.index) ? call.index : null,
+      messageFirstToolCallId,
+      recordedFirstFrameId: station.firstToolFrame?.() ?? null,
+    })
+  ) {
+    return errorResult("JOIN_NOT_FIRST_CALL", E["join-not-first-call"]);
   }
   const ledger = ledgerOf(station);
   if (!ledger) {
@@ -69,6 +86,13 @@ export function handleJoinCall(station, call, options = {}) {
           blocked: taken.blocked ?? [],
         },
       );
+    }
+    const waiting = openChildren(ledger, ownerId).map((id) => forkOf(ledger, id));
+    if (!allowsReviewerWait(call?.arguments) && allReviewerRecords(waiting)) {
+      return textResult(E["join-reviewer-async"], {
+        code: "JOIN_REVIEWER_ASYNC",
+        reviewerOnly: true,
+      });
     }
     return errorResult("NO_READY_CHILD", E["no-ready-subscope"], {
       ownerId,

@@ -348,6 +348,7 @@ export async function jsTicket(
 	let steered = false;
 	try {
 		if (beat.decision === "interrupt") {
+			if (beat.details.reason === "soft") await beat.closing;
 			interrupted = true;
 		} else {
 			const raced = await Promise.race([
@@ -363,16 +364,27 @@ export async function jsTicket(
 			else if (raced?.steered) steered = true;
 			else outcome = raced;
 		}
-		// A script that finished in the same microtask as an explicit abort
-		// still honors the abort: the host asked for the turn back.
-		if (!interrupted && !steered && beat.decision === "interrupt") interrupted = true;
+		if (!interrupted && !steered && beat.decision === "interrupt") {
+			if (beat.details.reason === "soft") {
+				// Let the macrotask tick flush so the host's steer is queued before
+				// the next model request fires. A script that settled cleanly (e.g.
+				// short-circuited `scope_join`) keeps its clean result; an error
+				// (e.g. `BEAT_CLOSED`) surfaces as interrupted.
+				await beat.closing;
+				if (outcome?.ok !== true) interrupted = true;
+			} else {
+				// A script that finished in the same microtask as an explicit abort
+				// still honors the abort: the host asked for the turn back.
+				interrupted = true;
+			}
+		}
 		if (interrupted || steered) {
 			beat.sealOps();
 		} else if (beat.decision === "steer") {
-			// The script finished first; work keeps its own signal and its own
-			// life. The tool call waits for it so the result and the accounting
-			// describe the work that ran.
+			// The script finished first; wait for surviving work and the steer
+			// macrotask tick so the user's steer is queued before the next turn.
 			await beat.waitForWork();
+			await beat.steerClosing;
 		}
 	} finally {
 		beat.dispose();

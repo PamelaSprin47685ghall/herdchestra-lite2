@@ -147,12 +147,22 @@ export function filterRoleBudget(role, budget) {
 	return out;
 }
 
+/** True when a fork record carries the `reviewer` role. */
+export function isReviewerRecord(record) {
+	if (!record || typeof record !== "object") return false;
+	return roleOfPath(record.path) === ROLE_REVIEWER || record.role === ROLE_REVIEWER;
+}
+
+/** True when `records` is non-empty and every entry is a `reviewer`. */
+export function allReviewerRecords(records) {
+	const list = Array.isArray(records) ? records.filter(Boolean) : [];
+	return list.length > 0 && list.every(isReviewerRecord);
+}
+
 /** The one running `reviewer` in a fork list, or null. */
 export function runningReviewer(forks) {
 	for (const record of Array.isArray(forks) ? forks : []) {
-		if (!record || record.status !== "running") continue;
-		if (roleOfPath(record.path) === ROLE_REVIEWER) return record;
-		if (record.role === ROLE_REVIEWER) return record;
+		if (record?.status === "running" && isReviewerRecord(record)) return record;
 	}
 	return null;
 }

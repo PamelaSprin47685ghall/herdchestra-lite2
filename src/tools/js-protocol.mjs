@@ -205,6 +205,15 @@ interface ScopeForkArgs {
   	unreceived: string[];
   }
 
+  interface ScopeJoinArgs {
+  	/**
+  	 * Omit unless nothing else can move without the reviewer's record. Supplying
+  	 * it at all, true or false, disables the reviewer-only short circuit so the
+  	 * call may block. Use with caution.
+  	 */
+  	craftsmanship?: boolean;
+  }
+
   interface ScopeJoinResult {
   	scope: string;
   	role?: ScopeRole;
@@ -303,7 +312,7 @@ export function renderCapabilitiesDts(toolSpecs = []) {
 
 	const controlMethods = [
 		`\t"scope_fork"(args: ScopeForkArgs): Promise<ScopeForkResult>;`,
-		`\t"scope_join"(): Promise<ScopeJoinResult>;`,
+		`\t"scope_join"(args?: ScopeJoinArgs): Promise<ScopeJoinResult>;`,
 		`\t"scope_return"(args: ScopeReturnArgs): Promise<never>;`,
   		`\t"scope_abandon"(args: ScopeAbandonArgs): Promise<ScopeAbandonResult>;`,
   		`\t"goal"(args: GoalArgs): Promise<unknown>;`,

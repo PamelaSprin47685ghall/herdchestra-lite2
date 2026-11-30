@@ -37,6 +37,33 @@ function admission({ baseTokens, recordChars, tokensPerChar, window, reserve, ma
 	return joinAdmission({ window, projected, reserve, margin });
 }
 
+/**
+ * True when a `scope_join` call is the first tool call of its turn — both at
+ * the assistant-message level (first outer tool call) and inside a `js`
+ * script (first inner `api.*` call).
+ */
+export function isFirstJoinInTurn({
+	frameId = "",
+	callId = "",
+	callIndex = null,
+	messageFirstToolCallId = null,
+	recordedFirstFrameId = null,
+} = {}) {
+	if (Number.isInteger(callIndex) && callIndex > 0) return false;
+	if (
+		callIndex === null &&
+		frameId &&
+		callId &&
+		callId !== frameId &&
+		callId !== `${frameId}#0`
+	) {
+		return false;
+	}
+	const firstOuter = messageFirstToolCallId ?? recordedFirstFrameId ?? null;
+	if (firstOuter && frameId && firstOuter !== frameId) return false;
+	return true;
+}
+
 /** Can the caller's next request hold a subscope record of this size? */
 export function decideJoinAdmission({
 	baseTokens,

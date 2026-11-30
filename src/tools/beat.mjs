@@ -104,7 +104,11 @@ export function createBeat({ signal = null } = {}) {
 			for (const op of ops.values()) {
 				if (!op.done) op.controller.abort(reason);
 			}
-			resolveClosing({ decision });
+			// On a soft interrupt (user steer), yield one macrotask before releasing
+			// the tool call so parked ops finish cleanup (`finally`) and the host's
+			// steer enqueueing completes before the next model request fires.
+			if (explicit) resolveClosing({ decision });
+			else setTimeout(() => resolveClosing({ decision }), 0);
 		} else {
 			parksAllowed = false;
 			// A park is a pure wait: cancelling it lets the target answer the
@@ -174,8 +178,7 @@ export function createBeat({ signal = null } = {}) {
 				throw beatError(BEAT_CLOSED, `api.${name} was called after the beat closed.`);
 			}
 			if (!parksAllowed) {
-				const cls = opClassOf(name);
-				if (cls === "park") {
+				if (opClassOf(name) === "park") {
 					throw beatError(BEAT_NO_MORE_WAITS, `api.${name} would park after a steer.`);
 				}
 				throw beatError(
@@ -187,20 +190,8 @@ export function createBeat({ signal = null } = {}) {
 
 		/** Register one op before dispatch; throws when the beat refuses it. */
 		beginOp(name) {
-			if (closed) {
-				details.lateCalls += 1;
-				throw beatError(BEAT_CLOSED, `api.${name} was called after the beat closed.`);
-			}
+			this.rejectIfClosed(name);
 			const cls = opClassOf(name);
-			if (!parksAllowed) {
-				if (cls === "park") {
-					throw beatError(BEAT_NO_MORE_WAITS, `api.${name} would park after a steer.`);
-				}
-				throw beatError(
-					BEAT_STEERED,
-					`api.${name} was called after a steer; only work already in flight may finish.`,
-				);
-			}
 			const op = {
 				id: `${name}#${seq++}`,
 				name,

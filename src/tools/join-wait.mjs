@@ -8,8 +8,9 @@
  */
 
 import { notifyWaiters, openWaiter } from "../scope/fork-registry.mjs";
-import { failure, subscribeLedger } from "../scope/ledger-charge.mjs";
+import { failure, forkOf, subscribeLedger } from "../scope/ledger-charge.mjs";
 import { openChildren, takeReady, unreceivedChildren } from "../scope/ledger-brackets.mjs";
+import { allReviewerRecords } from "../scope/roles.mjs";
 
 /** Park one beat on the registry queue, releasing the waiter on wake or abort. */
 async function park(registry, signal) {
@@ -34,6 +35,7 @@ export async function waitForReady(registry, ledger, options = {}) {
 	const signal = options.signal ?? null;
 	const canTake = typeof options.canTake === "function" ? options.canTake : null;
 	const admit = typeof options.admit === "function" ? options.admit : null;
+	const allowReviewerWait = options.allowReviewerWait === true;
 	for (;;) {
 		if (signal?.aborted) {
 			return failure("JOIN_INTERRUPTED", "The join was interrupted; the forked scopes keep running.");
@@ -50,8 +52,12 @@ export async function waitForReady(registry, ledger, options = {}) {
 		if (unreceivedChildren(ledger, ownerId).length === 0) {
 			return failure("NO_UNRECEIVED_WORK", "No unreceived result remains.");
 		}
-		if (openChildren(ledger, ownerId).length === 0) {
+		const open = openChildren(ledger, ownerId);
+		if (open.length === 0) {
 			return failure("LEDGER_PAIRING_BROKEN", "Ready scope is missing from its queue.");
+		}
+		if (!allowReviewerWait && allReviewerRecords(open.map((id) => forkOf(ledger, id)))) {
+			return failure("JOIN_REVIEWER_ASYNC", "Waiting only for reviewer scopes.");
 		}
 		const woke = await park(registry, signal);
 		if (woke?.ok === false) {

@@ -52,7 +52,7 @@ function onAssistantMessage(station, message, ctx) {
 		// prepareRequest. `closedLeafId` skips pending tool frames; a half-open
 		// turn is never exposed.
 		station.noteSnapshotLeaf?.(ctx);
-		station.noteAuthoritativeFirstToolFrame?.(toolCalls(message)[0]?.id);
+		station.recordFirstToolFrame?.(toolCalls(message)[0]?.id, { authoritative: true });
 		station.onUsageMessage(message, ctx);
 		// A js call carries its own accounting in `finishJsCall`; the message
 		// event only updates usage and asks whether this turn ended without
@@ -69,7 +69,7 @@ function onMessageEnd(station, event, ctx) {
 	if (station.policy(ctx) === READ_ONLY_SUBAGENT) return undefined;
 	try {
 		station.noteSnapshotLeaf?.(ctx);
-		station.noteAuthoritativeFirstToolFrame?.(toolCalls(event.message)[0]?.id);
+		station.recordFirstToolFrame?.(toolCalls(event.message)[0]?.id, { authoritative: true });
 		station.onUsageMessage(event.message, ctx);
 		station.maybeNudge(event.message, ctx);
 	} catch (error) {

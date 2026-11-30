@@ -14,6 +14,7 @@ import { admitJoin, levelKeyOf, ownerIdOf } from "../station/fork-reads.mjs";
 import { loadDoc } from "../prompts/index.mjs";
 import { notifyWaiters } from "../scope/fork-registry.mjs";
 import { waitForReady } from "./join-wait.mjs";
+import { allowsReviewerWait } from "../station/join-controls.mjs";
 import { forkRegistryOf } from "../station/ports-contract.mjs";
 
 const errors = loadDoc("errors");
@@ -42,12 +43,30 @@ export async function forkTicket(station, toolCallId, params, ctx, host = {}, fr
 	return await applyPending(station, ctx, result);
 }
 
+function shortCircuitedJoinResult() {
+	return textResult(errors["join-short-circuited"], {
+		code: "JOIN_SHORT_CIRCUITED",
+		shortCircuited: true,
+	});
+}
+
+function reviewerAsyncJoinResult() {
+	return textResult(errors["join-reviewer-async"], {
+		code: "JOIN_REVIEWER_ASYNC",
+		reviewerOnly: true,
+	});
+}
+
 /**
  * Receive one returning subscope (FIFO). The station takes a ready record in one
  * synchronous beat; when none is ready this ticket parks until one is.
  */
 export async function joinTicket(station, toolCallId, params, ctx, signal = null, host = {}, frameId = null) {
 	try {
+		if (signal?.aborted) {
+			if (isSoftAbort(signal.reason)) return shortCircuitedJoinResult();
+			return errorResult("JOIN_INTERRUPTED", "The join was interrupted; the forked scopes keep running.");
+		}
 		const wait = station.forkWaitPort?.() ?? null;
 		const first = station.executeJoin(toolCallId, params, ctx, frameId);
 		if (first?.details?.code !== "NO_READY_CHILD") {
@@ -70,6 +89,7 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 					ownerId: ownerIdOf(station),
 					levelKey: levelKeyOf(station),
 					signal,
+					allowReviewerWait: allowsReviewerWait(params),
 					admit: (record) => admitJoin(station, record),
 				});
 			} finally {
@@ -77,13 +97,14 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 				station.resumeBranchClock?.();
 			}
 		})();
+		if (!waited.ok && waited.code === "JOIN_REVIEWER_ASYNC") {
+			return reviewerAsyncJoinResult();
+		}
 		if (!waited.ok && waited.code === "JOIN_INTERRUPTED" && isSoftAbort(signal?.reason)) {
 			// A queued user message short-circuits the join: no error, no receipt,
-			// the remaining join steps are skipped and the forked scopes keep running.
-			return textResult(
-				"scope_join short-circuited: a user message arrived. The forked scopes keep running; join again later.",
-				{ code: "JOIN_SHORT_CIRCUITED", shortCircuited: true },
-			);
+			// and the forked scopes keep running. The beat yields one macrotask so
+			// the host's steer finishes enqueueing before the next model request.
+			return shortCircuitedJoinResult();
 		}
 		if (!waited.ok) {
 			return errorResult(waited.code, waited.reason, {

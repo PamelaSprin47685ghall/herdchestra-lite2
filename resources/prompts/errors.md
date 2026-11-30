@@ -135,3 +135,15 @@ forks[{{index}}]: model `{{selector}}` is not available. Available: {{available}
 ## fork-register-failed
 
 The fork could not be registered ({{code}}). Retry the fork; if it fails again, report the code.
+
+## join-not-first-call
+
+The tool scope_join does nothing when it is not the first tool call in a turn.
+
+## join-short-circuited
+
+scope_join short-circuited: a user message arrived. The forked scopes keep running; join again later.
+
+## join-reviewer-async
+
+Reviewers are designed for long-running asynchronous work, so we will not block waiting for them. To stay efficient, do not poll frequently; while a reviewer is working, prioritize scheduling ample work that does not depend on an idle machine—such as static error checking, hunting for design or implementation flaws, or mathematically proving correctness. If you feel there is nothing left to do, that is a lack of craftsmanship. `scope_join` accepts an optional `craftsmanship` parameter: supplying it at all, `true` or `false`, disables this reviewer-only short circuit so the join may block; leave it out unless nothing else can move without the record.

@@ -4,6 +4,33 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.3.0] — 2026-11-30
+
+### Added
+- `scope_fork`, `scope_join`, `scope_return`, and `scope_abandon` are now
+  registered native host tools. Each one calls the same ticket handler as
+  `api.scope_*`, so join parks, fork applies the pending model switch, and
+  return notifies waiters exactly as before.
+- `scope_join` is interruptible and handles tool interrupts, so a queued
+  user message can reclaim the turn while it waits.
+- Four JSON Schemas in `src/tools/scope-protocol.mjs` are the single
+  source for both the native tool parameters and the typed api surface.
+
+### Changed
+- Native control tools are admitted by the same `api` projection as the
+  js methods: `peekProjection(ctx).tools.includes(name)` is the only
+  gate, with no rewritten descriptions and no beat accounting.
+- The generated capability declaration keeps `CONTROL_PLANE_BLOCK` as the
+  only declaration; host specs whose names start with `scope_` are
+  filtered out.
+- The vibe-mode tool whitelist now lists all five host tools, so
+  reactivation no longer drops the control plane.
+
+### Fixed
+- Read-only subagents still cannot call control primitives directly:
+  their projection contains no `scope_*`, so the native gate returns
+  `TOOL_UNAVAILABLE`.
+
 ## [12.2.0] — 2026-11-30
 
 ### Added

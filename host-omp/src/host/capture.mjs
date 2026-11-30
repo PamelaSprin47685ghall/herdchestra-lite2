@@ -29,10 +29,11 @@ const USER_INTERRUPT_REASONS = new Set([
 	"Interrupted by user",
 	"Stopped by parent agent",
 ]);
-// Vibe mode re-activates a tool set from a base list. The core registers
-// exactly one tool, so that is the whole set this patch must keep alive; the
-// retired scope_* names must never come back through this door.
-const SCOPE_TOOLS = ["js"];
+// Vibe mode re-activates a tool set from a base list. The core registers the
+// js entry plus the four native scope primitives; this patch keeps exactly
+// those registered names alive so a vibe-mode activation cannot drop the
+// control plane.
+const SCOPE_TOOLS = ["js", "scope_fork", "scope_join", "scope_return", "scope_abandon"];
 
 function patchMethod(prototype, name, marker, createWrapper) {
 	if (!prototype || Object.hasOwn(prototype, marker)) return false;

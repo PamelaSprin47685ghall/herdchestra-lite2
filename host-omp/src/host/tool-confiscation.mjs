@@ -6,6 +6,8 @@
 // Under the hood, `js` is the real wrapper:
 //   - `listSpecs` feeds the static `.d.ts` compiler using each tool's saved
 //     original description so the system prompt keeps full documentation.
+//     Control-plane names (`scope_*`) are skipped there: `CONTROL_PLANE_BLOCK`
+//     already declares them, and their native descriptions stay untouched.
 //   - `gateway.execute` routes an `api.<name>()` call from inside the `js` vm
 //     straight to the underlying tool (with write serialization).
 //   - Direct calls to a native/MCP tool pass through one gate on every agent,
@@ -38,6 +40,9 @@ const WRAPPED_WRITE_TOOLS = new WeakSet();
 
 /** Tool objects whose `execute` has been wrapped with the direct-call availability gate. */
 const WRAPPED_DIRECT_TOOLS = new WeakSet();
+
+/** Tool objects whose `execute` has been wrapped with the control-plane availability gate. */
+const WRAPPED_CONTROL_TOOLS = new WeakSet();
 
 /** Wrapper functions created here, so a copied tool object is still recognized. */
 const WRAPPED_EXECUTES = new WeakSet();
@@ -251,6 +256,77 @@ function wrapDirectTool(tool, getEngine) {
 }
 
 /**
+ * Wrap one native control-plane tool (`scope_*`) with the same availability
+ * gate as `wrapDirectTool`, but never rewrite its description: a control tool
+ * documents the real primitive, not a wrapper.
+ *
+ * The native `execute` already runs the authoritative core ticket, so the gate
+ * only decides whether the name is bound in this turn's `js` projection. It
+ * also refuses before running anything once `scope_return` terminated the
+ * turn. Beat accounting is untouched: `jsTicket` remains the only owner.
+ */
+function wrapControlTool(tool, getEngine) {
+	if (!tool || typeof tool !== "object") return false;
+	const name = tool.name;
+	if (typeof name !== "string" || !name.startsWith("scope_")) return false;
+	const original = captureOriginal(tool);
+	if (WRAPPED_CONTROL_TOOLS.has(tool)) return true;
+	if (WRAPPED_DIRECT_TOOLS.has(tool)) {
+		// An earlier direct-call pass installed a description-rewriting gate.
+		// This gate replaces it and leaves the native description alone.
+		WRAPPED_DIRECT_TOOLS.delete(tool);
+	}
+	if (WRAPPED_WRITE_TOOLS.has(tool)) {
+		WRAPPED_WRITE_TOOLS.delete(tool);
+	}
+	const rawExecute = original.execute;
+	if (typeof rawExecute !== "function") return false;
+
+	const wrapped = async function execute(callId, args, signal, onUpdate, ctx) {
+		const station = resolveStation(getEngine, ctx);
+		if (!station) {
+			return errorToolResult(
+				"TOOL_UNAVAILABLE",
+				`Tool "${name}" is unavailable: no station is bound to this context.`,
+				{ tool: name },
+			);
+		}
+		if (station.isTurnTerminated?.()) {
+			return errorToolResult(
+				"TURN_TERMINATED",
+				`Turn already terminated by scope_return: "${name}" is no longer available.`,
+				{ tool: name },
+			);
+		}
+		const projection =
+			typeof station.peekProjection === "function"
+				? station.peekProjection(ctx)
+				: typeof station.projectionFor === "function"
+					? station.projectionFor(ctx)
+					: null;
+		const allowed = Array.isArray(projection?.tools) && projection.tools.includes(name);
+		if (!allowed) {
+			return errorToolResult(
+				"TOOL_UNAVAILABLE",
+				`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
+				{ tool: name, mode: projection?.mode ?? null },
+			);
+		}
+		return await rawExecute.call(this, callId, args, signal, onUpdate, ctx);
+	};
+
+	WRAPPED_EXECUTES.add(wrapped);
+	try {
+		tool.execute = wrapped;
+	} catch {
+		return false;
+	}
+	if (tool.execute !== wrapped) return false;
+	WRAPPED_CONTROL_TOOLS.add(tool);
+	return true;
+}
+
+/**
  * Snapshot every non-`js` tool on any agent, rewrite its visible
  * description to point to `api.<name>`, and install the direct-call gate
  * while keeping all tools visible in `agent.state.tools`.
@@ -271,7 +347,11 @@ function confiscate(agent, getEngine) {
 		if (tool === jsTool || typeof tool?.name !== "string" || tool.name === "") continue;
 		visible.add(tool.name);
 		const original = captureOriginal(tool);
-		wrapDirectTool(tool, getEngine);
+		if (tool.name.startsWith("scope_")) {
+			wrapControlTool(tool, getEngine);
+		} else {
+			wrapDirectTool(tool, getEngine);
+		}
 		snapshot.set(tool.name, { tool, original });
 	}
 	for (const name of [...snapshot.keys()]) {
@@ -346,6 +426,9 @@ export function createToolGateway(getEngine = () => null) {
 		const specs = [];
 		if (!snapshot) return specs;
 		for (const [name, entry] of snapshot) {
+			// Control-plane names are declared once in CONTROL_PLANE_BLOCK;
+			// re-emitting them here would duplicate every interface.
+			if (name.startsWith("scope_")) continue;
 			specs.push({
 				name,
 				description: entry?.original?.description ?? "",
@@ -363,11 +446,6 @@ export function createToolGateway(getEngine = () => null) {
 			throw new Error("Tool dispatch requires a tool name.");
 		}
 		const engine = getEngine?.() ?? null;
-		const control = name.startsWith("scope_") ? engine?.coreTools?.[name] ?? null : null;
-		if (control && typeof control.execute === "function") {
-			if (signal?.aborted) throw abortedError(signal);
-			return control.execute(callId, args, signal, onUpdate, ctx);
-		}
 		const entry = entryFor(ctx, name);
 		const tool = entry?.tool ?? null;
 		const rawExecute = entry?.original?.execute ?? tool?.execute;

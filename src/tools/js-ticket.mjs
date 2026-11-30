@@ -1,8 +1,8 @@
 /**
- * The js ticket: the one async coroutine behind the single `js` tool.
+ * The js ticket: the async coroutine behind the `js` tool.
  *
- * The model sees exactly one tool (`js({ code, inputs? })`). Everything it
- * used to call natively — bash, read, edit, the scope controls — is an async
+ * `js` is the primary entry. The four scope primitives are also registered
+ * natively and reach the same handlers; every other capability is an async
  * method on a frozen `api` object that this ticket builds once per execution
  * from the station's capability projection. The projection is the single
  * source of truth: the same one drives the per-turn REPL probe and the cache

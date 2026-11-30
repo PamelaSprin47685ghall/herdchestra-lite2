@@ -1,13 +1,17 @@
-// The tool catalog: the one tool this extension registers, fully bound.
+// The tool catalog: the tools this extension registers, fully bound.
 //
 // The model's primary entry is `js`. Host and MCP tools stay visible as thin
-// wrappers gated by the same js capability projection; the scope control plane
-// is only an async method on the `api` object the js ticket builds from the
-// station's projection. The control plane lives here as a plain function
-// table; it is never registered with the host, so no native tool name can leak
-// back into the model's tool list.
+// wrappers gated by the same js capability projection. The scope control plane
+// is both a plain function table and four native host tools: a direct call and
+// `api.scope_*` reach the same ticket, and both answer to the same projection.
 
-import { jsParameters } from "./js-protocol.mjs";
+import {
+	jsParameters,
+	scopeAbandonParameters,
+	scopeForkParameters,
+	scopeJoinParameters,
+	scopeReturnParameters,
+} from "./js-protocol.mjs";
 import { jsTicket } from "./js-ticket.mjs";
 import {
 	abandonTicket,
@@ -19,7 +23,7 @@ import { errorResult } from "./results.mjs";
 
 const ESSENTIAL = "essential";
 
-/** The one registered tool's name. */
+/** The primary tool's name. */
 export const JS_TOOL_NAME = "js";
 
 const JS_DESCRIPTION =
@@ -35,13 +39,25 @@ const JS_DESCRIPTION =
 	"\n" +
 	"The set of methods actually bound this turn is printed in the trailing REPL probe; a method absent there does not exist at runtime.";
 
+const FORK_DESCRIPTION =
+	"Fork one or more subscopes in a single call. Each path ends in <role>.<name>; a bare name is relative to this scope, and a relative or absolute path may place the child under any existing upscope whose last-turn snapshot it inherits. Privilege narrows monotonically (manager > reviewer > editor > inspector); an editor needs concrete targets, and a second running reviewer fails closed. Forking costs no caller budget. Nothing waits: receive records with scope_join.";
+
+const JOIN_DESCRIPTION =
+	"Receive one finished subscope record that this scope forked, FIFO. Call it as the first tool call of a turn. It waits while a child is still running; other subscopes keep running and a user message ends the wait. The record is history only: do not re-execute it. craftsmanship disables the reviewer-only async short circuit and may block.";
+
+const RETURN_DESCRIPTION =
+	"Seal or continue this scope with a fresh dafny report. dafny is required. Oath: continue rewinds with the new report; break is a degraded early exit that must confess the shortfall; a_ferocious_audacious_master_would_change_nothing seals only when nothing remains worth changing. In ABANDONED mode it publishes immediately regardless of oath.";
+
+const ABANDON_DESCRIPTION =
+	"Interrupt one running scope at the exact target path. Never /, never this scope, never a wider role. Its next turn binds only scope_return; it does not cascade to scopes it owns. reason is shown to the target and to its caller on join.";
+
 /**
  * The scope control plane as plain async functions.
  *
  * Signature: `(station, toolCallId, args, ctx, signal, frameId) ->
- * Promise<ToolResult>`. These are internal handlers, not host-registered
- * tools: the js runtime calls them through `host.dispatchInnerTool` and they
- * answer with the same result shape every tool returns.
+ * Promise<ToolResult>`. The same table backs both routes: the js runtime calls
+ * it through `host.dispatchInnerTool`, and the four native host tools call it
+ * directly, so one ticket answers both.
  */
 export function createCoreTools({ tickets = {} } = {}) {
 	return Object.freeze({
@@ -57,7 +73,7 @@ export function createCoreTools({ tickets = {} } = {}) {
 }
 
 /**
- * Build the one registered tool.
+ * Build the registered tools.
  *
  * Its `execute` builds the host funnel the ticket expects: control-plane names
  * go to the core table, every other name to the host's confiscated-tool
@@ -130,7 +146,33 @@ export function createTools({ stationFor, tickets }) {
 			return jsTicket(station, toolCallId, params, ctx, signal, host);
 		},
 	};
-	return Object.freeze([jsTool]);
+	const controlTool = (name, description, parameters, extra = {}) => ({
+		name,
+		label: name,
+		description,
+		parameters,
+		loadMode: ESSENTIAL,
+		...extra,
+		execute: (toolCallId, params, signal, _onUpdate, ctx) => {
+			const station = stationFor(ctx);
+			// The js ticket records the first frame on its own path; a native
+			// control call must record the same frame or scope_join's
+			// "first tool call" rule would depend on host dispatch order.
+			station?.recordFirstToolFrame?.(toolCallId);
+			return core[name](station, toolCallId, params, ctx, signal ?? null, toolCallId);
+		},
+	});
+	return Object.freeze([
+		jsTool,
+		controlTool("scope_fork", FORK_DESCRIPTION, scopeForkParameters),
+		controlTool("scope_join", JOIN_DESCRIPTION, scopeJoinParameters, {
+			// A parked join must be interruptible exactly like the js entry.
+			interruptible: true,
+			handlesToolInterrupt: true,
+		}),
+		controlTool("scope_return", RETURN_DESCRIPTION, scopeReturnParameters),
+		controlTool("scope_abandon", ABANDON_DESCRIPTION, scopeAbandonParameters),
+	]);
 }
 
 /**

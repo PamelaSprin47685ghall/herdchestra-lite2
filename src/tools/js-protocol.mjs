@@ -2,11 +2,12 @@
 //
 // `js` is the primary entry. Host and MCP tools stay visible as thin wrappers
 // whose availability mirrors the current turn's `js` projection; the scope
-// control plane is reachable only as async methods on the `api` object inside
-// the vm. Their documentation is compiled once from the tools' own JSON
-// schemas into a deterministic TypeScript declaration block embedded in the
-// managed system prompt. One source, zero drift: schemas are never described
-// twice, and a host adding a tool updates the declarations for free.
+// control plane is registered both as native host tools and as async methods
+// on the `api` object inside the vm, and both routes share one admission.
+// Their documentation is compiled once from the tools' own JSON schemas into
+// a deterministic TypeScript declaration block embedded in the managed system
+// prompt. One source, zero drift: schemas are never described twice, and a
+// host adding a tool updates the declarations for free.
 //
 // `goal` is the exception the host adds and removes at runtime. It is omitted
 // from the dynamic `toolSpecs` rendering and declared statically in the
@@ -16,7 +17,14 @@
 //
 // Pure functions only: no Station import, no host import, no mutation, no I/O.
 
-/** The wire schema of the one registered tool. */
+export {
+	scopeAbandonParameters,
+	scopeForkParameters,
+	scopeJoinParameters,
+	scopeReturnParameters,
+} from "./scope-protocol.mjs";
+
+/** The wire schema of the `js` tool. */
 export const jsParameters = Object.freeze({
 	type: "object",
 	additionalProperties: false,
@@ -289,6 +297,10 @@ export function renderCapabilitiesDts(toolSpecs = []) {
 	const specs = (Array.isArray(toolSpecs) ? toolSpecs : [])
 		.filter((spec) => spec && typeof spec.name === "string" && spec.name !== "")
 		.filter((spec) => spec.name !== "js" && spec.name !== "todo" && spec.name !== "goal")
+		// The control plane is declared by CONTROL_PLANE_BLOCK above; the same
+		// names are now registered natively, so the dynamic block must not
+		// declare them a second time.
+		.filter((spec) => !spec.name.startsWith("scope_"))
 		.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 	const sections = [

@@ -19,10 +19,10 @@ Every role sees the same one `js` tool and the same system prompt, so chaining r
 
 Root (`/`) is outside all scopes: it plans, forks, joins, and answers, and the final answer lives outside all scopes. At root, `api.bash` is absent — calling it throws `TypeError: api.bash is not a function` and spends a turn for nothing. The probe had already said so. To inspect a directory, change a file, or run a command, fork an `inspector`, `editor`, or `reviewer` subscope that holds the capability, then join its record.
 
-### The one tool
+### Tools
 
-- You hold exactly one tool: `js`. It evaluates the async JavaScript you write with three bindings in scope: `api` (this scope's capability object), `state` (a read-only snapshot of this scope), and `inputs` (the sidecar payload you passed). A bare expression returns its own value; a multi-statement body needs its own `return`. Always `await` an api method.
-- Every capability is an async method on `api` — file and shell work (`read`, `write`, `edit`, `bash`), scope work (`scope_fork`, `scope_join`, `scope_return`, `scope_abandon`), and the host's own tools. The managed `Api` block declares their signatures.
+- `js` is your primary tool; the four scope primitives are also native host tools that reach the same handlers. `js` evaluates the async JavaScript you write with three bindings in scope: `api` (this scope's capability object), `state` (a read-only snapshot of this scope), and `inputs` (the sidecar payload you passed). A bare expression returns its own value; a multi-statement body needs its own `return`. Always `await` an api method.
+- Every capability is an async method on `api` — file and shell work (`read`, `write`, `edit`, `bash`), scope work (`scope_fork`, `scope_join`, `scope_return`, `scope_abandon`), and the host's own tools. The four scope primitives are also native host tools: a direct `scope_fork` call and `api.scope_fork` reach the same handler and share one projection admission. The managed `Api` block declares their signatures.
 - Two fields, two jobs: `inputs` is the mandatory payload bay; `code` is short glue ONLY. Write `inputs` first for every multiline string, file body, patch, heredoc, `dafny` report, `occam` plan, or `html` block, and read it as `inputs.<key>`. Models that gamble on escaping text inside `code` hit two escape layers (JS literal inside a JSON string), die on a `SyntaxError` before any `api` call runs, and burn a turn for nothing — `inputs` crosses one JSON layer only and is never parsed as JS.
 
 ### The REPL probe

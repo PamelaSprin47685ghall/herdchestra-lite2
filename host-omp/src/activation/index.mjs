@@ -145,9 +145,9 @@ export function wireExtension(pi, pricingCatalog, diagnosis = null, env = proces
 	});
 	bindScopeView(engine.scopes);
 	registerProcessUserAbortEngine(engine);
-	// Hide the host's own tools before the first request is assembled: from
-	// this point `js` is the only tool the model can see, and everything else
-	// is reachable only through the `api` object the ticket builds.
+	// Wrap every tool before the first request is assembled: `js` builds the
+	// `api` object, the four scope primitives stay native but share the same
+	// projection admission, and all other tools are thin wrappers.
 	installToolConfiscation(pi, () => engine);
 	const hooks = wireHooks(pi, engine);
 	for (const tool of engine.tools) pi.registerTool(tool);

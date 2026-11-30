@@ -7,12 +7,15 @@ import { describe, expect, test } from "bun:test";
 import {
 	confiscateContext,
 	createToolGateway,
+	internalScheme,
 	wrapperDescription,
 } from "../../host-omp/src/host/tool-confiscation.mjs";
+import { internalScheme as coreInternalScheme } from "../../src/scope/turns.mjs";
 
 function makeFixture({
 	tools: allowedTools = ["read", "scope_fork", "scope_join", "scope_return"],
 	mode = "SUBSCOPE",
+	role = null,
 	terminated = false,
 	readOnlySubagent = false,
 	includeJs = true,
@@ -66,8 +69,18 @@ function makeFixture({
 
 	const station = {
 		isTurnTerminated: () => terminated,
-		peekProjection: () => ({ mode, tools: [...allowedTools], state: {}, signature: "sig" }),
-		projectionFor: () => ({ mode, tools: [...allowedTools], state: {}, signature: "sig" }),
+		peekProjection: () => ({
+			mode,
+			tools: [...allowedTools],
+			state: role ? { role } : {},
+			signature: "sig",
+		}),
+		projectionFor: () => ({
+			mode,
+			tools: [...allowedTools],
+			state: role ? { role } : {},
+			signature: "sig",
+		}),
 		beginJsCall: (_ctx, callId) => {
 			recordedFrames.push(callId);
 			return { mode, tools: [...allowedTools], state: {}, signature: "sig" };
@@ -269,5 +282,129 @@ describe("host-omp tool wrapper & fallback surface", () => {
 		expect(res.isError).toBe(true);
 		expect(res.details.code).toBe("TOOL_UNAVAILABLE");
 		expect(f.rawReadCalls).toBe(0);
+	});
+
+	test("admits a manager read or write only on built-in protocol URIs", async () => {
+		const f = makeFixture({ tools: ["read", "write"], role: "manager", mode: "ROOT_MANUAL" });
+		confiscateContext(() => f.engine, f.ctx);
+
+		const history = await f.readTool.execute(
+			"tc-m1",
+			{ path: "history://inspector.x" },
+			null,
+			undefined,
+			f.ctx,
+		);
+		expect(history.isError).not.toBe(true);
+		expect(history.content[0].text).toBe("read:history://inspector.x");
+		expect(f.rawReadCalls).toBe(1);
+
+		const real = await f.readTool.execute("tc-m2", { path: "/etc/passwd" }, null, undefined, f.ctx);
+		expect(real.isError).toBe(true);
+		expect(real.details.code).toBe("TOOL_UNAVAILABLE");
+		expect(real.content[0].text).toContain("built-in protocol URIs");
+		expect(f.rawReadCalls).toBe(1);
+
+		const local = await f.writeTool.execute(
+			"tc-m3",
+			{ path: "local://notes.md" },
+			null,
+			undefined,
+			f.ctx,
+		);
+		expect(local.isError).not.toBe(true);
+		expect(f.rawWriteCalls).toBe(1);
+
+		const realWrite = await f.writeTool.execute(
+			"tc-m4",
+			{ path: "notes.md" },
+			null,
+			undefined,
+			f.ctx,
+		);
+		expect(realWrite.isError).toBe(true);
+		expect(realWrite.details.code).toBe("TOOL_UNAVAILABLE");
+		expect(f.rawWriteCalls).toBe(1);
+	});
+
+	test("denies a manager protocol read when the projection omits read", async () => {
+		const f = makeFixture({ tools: [], role: "manager", mode: "ROOT_MANUAL" });
+		confiscateContext(() => f.engine, f.ctx);
+
+		const res = await f.readTool.execute(
+			"tc-m5",
+			{ path: "history://inspector.x" },
+			null,
+			undefined,
+			f.ctx,
+		);
+		expect(res.isError).toBe(true);
+		expect(res.details.code).toBe("TOOL_UNAVAILABLE");
+		expect(res.content[0].text).toContain("not bound");
+		expect(f.rawReadCalls).toBe(0);
+	});
+
+	test("keeps real-file reads for other roles and applies the same rule on the js gateway", async () => {
+		const editorFixture = makeFixture({ tools: ["read"], role: "editor" });
+		confiscateContext(() => editorFixture.engine, editorFixture.ctx);
+		const editorRead = await editorFixture.readTool.execute(
+			"tc-e1",
+			{ path: "/etc/passwd" },
+			null,
+			undefined,
+			editorFixture.ctx,
+		);
+		expect(editorRead.content[0].text).toBe("read:/etc/passwd");
+		expect(editorFixture.rawReadCalls).toBe(1);
+
+		const managerFixture = makeFixture({
+			tools: ["read", "write"],
+			role: "manager",
+			mode: "ROOT_MANUAL",
+		});
+		const gateway = createToolGateway(() => managerFixture.engine);
+		confiscateContext(() => managerFixture.engine, managerFixture.ctx);
+
+		const history = await gateway.execute(
+			"read",
+			"tc-g1",
+			{ path: "history://x" },
+			null,
+			undefined,
+			managerFixture.ctx,
+		);
+		expect(history.content[0].text).toBe("read:history://x");
+		expect(managerFixture.rawReadCalls).toBe(1);
+
+		expect(() =>
+			gateway.execute("read", "tc-g2", { path: "/etc/passwd" }, null, undefined, managerFixture.ctx),
+		).toThrow(/built-in protocol URI/);
+		expect(managerFixture.rawReadCalls).toBe(1);
+	});
+
+	test("keeps the protocol scheme set identical to the core accounting layer", () => {
+		const schemes = [
+			"agent",
+			"cfg",
+			"help",
+			"history",
+			"issue",
+			"local",
+			"mcp",
+			"omp",
+			"pr",
+			"proc",
+			"skill",
+			"ssh",
+			"xd",
+			"file",
+			"http",
+			"https",
+		];
+		for (const scheme of schemes) {
+			const uri = `${scheme}://x`;
+			expect(internalScheme(uri)).toBe(coreInternalScheme(uri));
+		}
+		expect(internalScheme("plain/path")).toBe(coreInternalScheme("plain/path"));
 	});
 });

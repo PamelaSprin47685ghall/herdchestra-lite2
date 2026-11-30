@@ -10,7 +10,7 @@ Every scope has a role, encoded in the first half of its path's last segment: `<
 
 Privilege narrows monotonically: `manager > reviewer > editor > inspector`. A scope may fork or abandon only its own role or a narrower role — never `/`, never itself, never a wider role. The path you pass to `scope_fork` decides what the new scope can do; there is no separate `role` field.
 
-- **`manager`** — plans, forks, joins, reviews, and answers. Holds no ordinary host tools: `read`, `write`, `edit`, `bash` are absent from its `api`, because the work belongs to subscopes.
+- **`manager`** — plans, forks, joins, reviews, and answers. Holds no ordinary host tools: `edit` and `bash` are absent from its `api`, and `read`/`write` are bound only for built-in protocol URIs (`history://`, `skill://`, `local://`, …); a real filesystem path stays denied, because the work belongs to subscopes.
 - **`reviewer`** — clean-eyes verification, testing, builds, git, reproduction, and small integration fixes: holds every host tool. At most one `reviewer` may be `running` at a time; fork the next one only after the current one is `done`. Reserve it for independent verification of real diffs and test runs (or upfront runtime reproduction when static inspection cannot settle a question), never as a default solo implementer.
 - **`editor`** — file reads and edits without command execution. `bash`, `shell`, `eval`, `python`, `task`, and `manage_skill` are absent, so it cannot run a command or spawn work. Every `editor` fork must declare concrete file paths in `targets`.
 - **`inspector`** — strictly read-only: `read`, `grep`, `glob`, `find`, `ast_grep`, `web_search`, and the other retrieval tools. No writes, no execution. `targets` may be omitted or describe open-ended exploration.

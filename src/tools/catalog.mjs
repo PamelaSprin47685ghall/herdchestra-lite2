@@ -20,8 +20,28 @@ import {
 	returnTicket,
 } from "./tickets.mjs";
 import { errorResult } from "./results.mjs";
+import { renderYamlView } from "../format/yaml-view.mjs";
 
 const ESSENTIAL = "essential";
+
+/**
+ * Native control results put their payload in `details.result`; the host shows
+ * only `content`. Render the payload where the model can read it, and keep
+ * `details` intact: hooks read `stopLoop`/`rewind` from it, and the js path
+ * still unwraps `details.result`.
+ */
+function renderControlContent(result) {
+	const value = result?.details?.result;
+	if (value === undefined) return result;
+	const text =
+		typeof value === "string"
+			? value
+			: renderYamlView(value, {
+					depth: Number.POSITIVE_INFINITY,
+					maxStringLength: Number.POSITIVE_INFINITY,
+				});
+	return { ...result, content: [{ type: "text", text }] };
+}
 
 /** The primary tool's name. */
 export const JS_TOOL_NAME = "js";
@@ -153,13 +173,21 @@ export function createTools({ stationFor, tickets }) {
 		parameters,
 		loadMode: ESSENTIAL,
 		...extra,
-		execute: (toolCallId, params, signal, _onUpdate, ctx) => {
+		execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
 			const station = stationFor(ctx);
 			// The js ticket records the first frame on its own path; a native
 			// control call must record the same frame or scope_join's
 			// "first tool call" rule would depend on host dispatch order.
 			station?.recordFirstToolFrame?.(toolCallId);
-			return core[name](station, toolCallId, params, ctx, signal ?? null, toolCallId);
+			const result = await core[name](
+				station,
+				toolCallId,
+				params,
+				ctx,
+				signal ?? null,
+				toolCallId,
+			);
+			return renderControlContent(result);
 		},
 	});
 	return Object.freeze([

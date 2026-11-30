@@ -156,9 +156,10 @@ export function projectCapabilities({
     		// `api.goal` enforces Phase 1 vs Phase 2 semantics, and a child never
     		// receives it because `goal` is in EXCLUDED_HOST_TOOLS.
     		if (!isChild) set.add("goal");
-  		if (isChild) {
-			// The role decides which host tools exist at all; the projection only
-			// removes the executor and the root's own channels.
+    		if (isChild || role === ROLE_MANAGER) {
+  			// The role decides which host tools exist at all; the projection only
+  			// removes the executor and the root's own channels. A root manager
+  			// receives only the protocol readers.
 			for (const name of roleTools(role, hostToolNames)) {
 				if (typeof name !== "string" || name === "") continue;
 				if (EXCLUDED_HOST_TOOLS.has(name)) continue;

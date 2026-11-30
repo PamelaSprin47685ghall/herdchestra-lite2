@@ -229,7 +229,7 @@ describe("src/scope/roles — 角色偏序与能力收窄 (SC-ROLE-1..5)", () =>
 		);
 	});
 
-	test("SC-ROLE-2: roleTools 满足 inspector ⊆ editor ⊆ reviewer 且 manager/devops 为空", () => {
+	test("SC-ROLE-2: roleTools 满足 inspector ⊆ editor ⊆ reviewer、manager 仅协议读写、devops 为空", () => {
 		fc.assert(
 			fc.property(fc.array(arbToolName, { maxLength: 15 }), (hostTools) => {
 				const mgr = roleTools("manager", hostTools);
@@ -237,7 +237,9 @@ describe("src/scope/roles — 角色偏序与能力收窄 (SC-ROLE-1..5)", () =>
 				const editor = new Set(roleTools("editor", hostTools));
 				const inspector = new Set(roleTools("inspector", hostTools));
 
-				expect(mgr).toEqual([]);
+				expect(new Set(mgr)).toEqual(
+					new Set(hostTools.filter((t) => t === "read" || t === "write")),
+				);
 				expect(roleTools("unknown", hostTools)).toEqual([]);
 				expect(roleTools("devops", hostTools)).toEqual([]);
 				for (const t of inspector) {

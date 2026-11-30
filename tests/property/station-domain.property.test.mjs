@@ -421,6 +421,29 @@ describe("src/station — 模型键、去重环与能力投影 (ST-MODEL-1, ST-D
 		}).state;
 		expect(reviewerOnly.scopes_summary).toContain("1 reviewer is on the clock with nothing to do.");
 	});
+
+	test("ST-DOM-7: root manager binds only the protocol readers", () => {
+		const rootProj = projectCapabilities({
+			isChild: false,
+			role: "manager",
+			hostToolNames: ["read", "write", "edit", "bash", "grep"],
+		});
+		expect(rootProj.tools).toContain("read");
+		expect(rootProj.tools).toContain("write");
+		expect(rootProj.tools).not.toContain("edit");
+		expect(rootProj.tools).not.toContain("bash");
+		expect(rootProj.tools).not.toContain("grep");
+
+		const inspectorProj = projectCapabilities({
+			isChild: true,
+			role: "inspector",
+			selfPath: "/inspector.a",
+			hostToolNames: ["read", "write", "edit", "bash", "grep"],
+		});
+		expect(inspectorProj.tools).toContain("read");
+		expect(inspectorProj.tools).not.toContain("write");
+		expect(inspectorProj.tools).not.toContain("bash");
+	});
 });
 
 // ---------------------------------------------------------------------------

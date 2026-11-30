@@ -47,6 +47,72 @@ const WRAPPED_CONTROL_TOOLS = new WeakSet();
 /** Wrapper functions created here, so a copied tool object is still recognized. */
 const WRAPPED_EXECUTES = new WeakSet();
 
+/**
+ * Built-in protocol schemes a manager may read or write without a fork.
+ *
+ * This set mirrors `src/scope/turns.mjs` `INTERNAL_URI_SCHEMES`: resolving a
+ * `skill://` or `history://` document is instruction reading, not project
+ * work, so the root runs it free. `http(s)://` and `file:` stay out: they
+ * fetch a live page or name a real file.
+ */
+const INTERNAL_URI_SCHEMES = new Set([
+	"agent",
+	"cfg",
+	"help",
+	"history",
+	"issue",
+	"local",
+	"mcp",
+	"omp",
+	"pr",
+	"proc",
+	"skill",
+	"ssh",
+	"xd",
+]);
+
+/** The scheme of a built-in protocol URI, or null for any other path. */
+export function internalScheme(path) {
+	if (typeof path !== "string") return null;
+	const end = path.indexOf("://");
+	if (end <= 0) return null;
+	const scheme = path.slice(0, end).toLowerCase();
+	return INTERNAL_URI_SCHEMES.has(scheme) ? scheme : null;
+}
+
+/**
+ * Admit one tool call against the projection.
+ *
+ * A manager holds no ordinary host tools, but it still reads and writes the
+ * built-in protocol layer. For those two names the path decides: an internal
+ * URI is free, a real path is denied. Every other name follows the projection
+ * exactly, so an absent `api.bash` still fails a direct `bash` call.
+ */
+function admissionAllowed(name, args, projection) {
+	const tools = Array.isArray(projection?.tools) ? projection.tools : null;
+	if (projection?.state?.role === "manager" && (name === "read" || name === "write")) {
+		// Same source as the api probe: the name must be bound this turn and the
+		// path must be an internal URI. A projection without read keeps the
+		// direct call denied, so `api.read` and a direct read never disagree.
+		return tools !== null && tools.includes(name) && internalScheme(args?.path) !== null;
+	}
+	return tools !== null && tools.includes(name);
+}
+
+/** A precise denial for a manager read/write that named a real path. */
+function managerDenialText(name, args, projection) {
+	if (projection?.state?.role !== "manager") return null;
+	if (name !== "read" && name !== "write") return null;
+	const path = typeof args?.path === "string" ? args.path : "";
+	// An internal URI that failed admission means the name is not bound this
+	// turn; the generic "not bound" text is the accurate one there.
+	if (internalScheme(path) !== null) return null;
+	return (
+		`Tool "${name}" from a manager is limited to built-in protocol URIs ` +
+		`(skill://, history://, local://, ...); "${path}" is a real path.`
+	);
+}
+
 /** Visible description shown on a native/MCP tool in any agent with a `js` tool. */
 export function wrapperDescription(name) {
 	return (
@@ -222,11 +288,12 @@ function wrapDirectTool(tool, getEngine) {
 				: typeof station.projectionFor === "function"
 					? station.projectionFor(ctx)
 					: null;
-		const allowed = Array.isArray(projection?.tools) && projection.tools.includes(name);
+		const allowed = admissionAllowed(name, args, projection);
 		if (!allowed) {
 			return errorToolResult(
 				"TOOL_UNAVAILABLE",
-				`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
+				managerDenialText(name, args, projection) ??
+					`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
 				{ tool: name, mode: projection?.mode ?? null },
 			);
 		}
@@ -304,11 +371,12 @@ function wrapControlTool(tool, getEngine) {
 				: typeof station.projectionFor === "function"
 					? station.projectionFor(ctx)
 					: null;
-		const allowed = Array.isArray(projection?.tools) && projection.tools.includes(name);
+		const allowed = admissionAllowed(name, args, projection);
 		if (!allowed) {
 			return errorToolResult(
 				"TOOL_UNAVAILABLE",
-				`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
+				managerDenialText(name, args, projection) ??
+					`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
 				{ tool: name, mode: projection?.mode ?? null },
 			);
 		}
@@ -462,6 +530,24 @@ export function createToolGateway(getEngine = () => null) {
 		}
 		if (!tool || typeof rawExecute !== "function") {
 			throw new Error(`Tool "${name}" is not available in this turn.`);
+		}
+		// The js channel obeys the same admission rule as a direct call: a
+		// manager may read or write only built-in protocol URIs, and every
+		// other name must be bound in the projection.
+		const station = resolveStation(getEngine, ctx);
+		if (station) {
+			const projection =
+				typeof station.peekProjection === "function"
+					? station.peekProjection(ctx)
+					: typeof station.projectionFor === "function"
+						? station.projectionFor(ctx)
+						: null;
+			if (!admissionAllowed(name, args, projection)) {
+				throw new Error(
+					managerDenialText(name, args, projection) ??
+						`Tool "${name}" is not admitted in this turn.`,
+				);
+			}
 		}
 		return runUnderlying(name, tool, rawExecute, callId, args, signal, onUpdate, ctx);
 	}

@@ -51,6 +51,12 @@ export const EXEC_TOOLS = Object.freeze(
 	new Set(["bash", "shell", "eval", "python", "task", "manage_skill"]),
 );
 
+/**
+ * Host tools a `manager` may hold: only the protocol readers. The host gate
+ * admits them for built-in protocol URIs and rejects a real filesystem path.
+ */
+export const MANAGER_PROTOCOL_TOOLS = Object.freeze(new Set(["read", "write"]));
+
 /** The complete host-tool surface of `inspector`; everything else is refused. */
 export const INSPECTOR_HOST_TOOLS = Object.freeze(
 	new Set([
@@ -107,11 +113,16 @@ export function canActOn(callerRole, targetRole) {
 
 /**
  * The host tools a role may hold, filtered from the host's advertised names.
- * `manager` holds none: it plans, delegates, joins, and synthesizes.
- */
-export function roleTools(role, hostToolNames) {
-	const names = Array.isArray(hostToolNames) ? hostToolNames : [];
-	if (role === ROLE_MANAGER) return [];
+   * `manager` holds only the protocol readers: `read` and `write` reach
+   * harness state through built-in URIs, and the host gate rejects real paths.
+   */
+  export function roleTools(role, hostToolNames) {
+  	const names = Array.isArray(hostToolNames) ? hostToolNames : [];
+  	if (role === ROLE_MANAGER) {
+  		return names.filter(
+  			(name) => typeof name === "string" && MANAGER_PROTOCOL_TOOLS.has(name),
+  		);
+  	}
 	if (role === ROLE_INSPECTOR) {
 		return names.filter(
 			(name) => typeof name === "string" && INSPECTOR_HOST_TOOLS.has(name),

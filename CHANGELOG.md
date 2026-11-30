@@ -4,6 +4,22 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.3.1] — 2026-11-30
+
+### Fixed
+- Native control tools now show their real payload. `scope_fork`,
+  `scope_join`, `scope_return`, and `scope_abandon` returned the constant
+  text "scope_X processed." while the record sat unread in
+  `details.result`; a native join therefore lost the child's entire
+  record. The native execute path now renders `details.result` into the
+  content block and keeps `details` unchanged for `stopLoop` and rewind.
+- A root manager can now read built-in protocol URIs (`history://`,
+  `agent://`, `local://`, `skill://`, and the rest) without gaining
+  real-file access. The manager projection binds only `read` and
+  `write`, and the host gate admits them solely when the path scheme is
+  one of the built-in protocols. `file:`, `http(s):`, and bare paths
+  stay denied.
+
 ## [12.3.0] — 2026-11-30
 
 ### Added

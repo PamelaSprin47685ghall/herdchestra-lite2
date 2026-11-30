@@ -33,7 +33,7 @@ const USER_INTERRUPT_REASONS = new Set([
 // js entry plus the four native scope primitives; this patch keeps exactly
 // those registered names alive so a vibe-mode activation cannot drop the
 // control plane.
-const SCOPE_TOOLS = ["js", "scope_fork", "scope_join", "scope_return", "scope_abandon"];
+const SCOPE_TOOLS = ["js", "scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_broadcast"];
 
 function patchMethod(prototype, name, marker, createWrapper) {
 	if (!prototype || Object.hasOwn(prototype, marker)) return false;

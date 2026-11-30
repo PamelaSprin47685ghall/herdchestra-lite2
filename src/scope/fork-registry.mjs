@@ -59,9 +59,9 @@ export function setIdentity(registry, forkId, identity) {
     callerPath: typeof identity.callerPath === "string" ? identity.callerPath : null,
     ownScopeId: typeof identity.ownScopeId === "string" ? identity.ownScopeId : null,
     occam: typeof identity.occam === "string" ? identity.occam : null,
+    invariant: typeof identity.invariant === "string" ? identity.invariant : null,
     budget:
       identity.budget && typeof identity.budget === "object" ? { ...identity.budget } : null,
-    time: Number.isFinite(identity.time) && identity.time > 0 ? identity.time : null,
     targets: validTargets(identity.targets)
       ? normalizeTargets(identity.targets)
       : null,

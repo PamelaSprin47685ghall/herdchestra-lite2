@@ -13,8 +13,6 @@ import {
   unreceivedChildren,
 } from "../scope/ledger-brackets.mjs";
 import { publicScopeId } from "../scope/scope-id.mjs";
-import { createClockOn } from "../scope/clock.mjs";
-import { deriveTimeBudgetSeconds, modelSamples } from "../scope/turn-stats.mjs";
 import { decideRegister, validateForkBatch } from "./domain/fork-join.mjs";
 import { resetRootPromotion } from "./domain/handoff.mjs";
 import { errorResult, textResult } from "../tools/results.mjs";
@@ -72,6 +70,7 @@ export function handleForkCall(station, call, options = {}) {
         callerPath: item.callerPath,
         childDepth: depth + 1,
         occam: item.occam,
+        invariant: item.invariant,
         profession: item.profession ?? "",
         budget: item.budget,
         targets: item.targets,
@@ -105,14 +104,6 @@ export function handleForkCall(station, call, options = {}) {
   }
 
   const callerOwnerId = ownerIdOf(station);
-  const clock = typeof station.clockPort === "function" ? station.clockPort() : createClockOn();
-  const turnModelKey = station.state?.baseModelKey ?? station.turnModelKey;
-  const timeOf = (budget, n) =>
-    deriveTimeBudgetSeconds({
-      samples: modelSamples(ledger, turnModelKey),
-      budget,
-      n,
-    });
   const baseId = typeof call.id === "string" && call.id !== "" ? call.id : `fork-${Date.now()}`;
   const started = [];
   const failed = [];
@@ -139,9 +130,9 @@ export function handleForkCall(station, call, options = {}) {
     sourceToolCallId: item.sameCallerAsUpscope ? frameOf(call) : null,
     upscopeSnapshotLeafId: item.sameCallerAsUpscope ? null : item.upscopeSnapshotLeafId,
     occam: fork.occam,
+    invariant: fork.invariant,
     profession: item.profession ?? fork.profession ?? "",
     budget: fork.budget,
-    time: fork.timeBudgetMs == null ? null : fork.timeBudgetMs / 1000,
     targets: fork.targets,
     model: fork.resolvedModel,
     modelOverride: item.modelOverride,
@@ -161,17 +152,17 @@ export function handleForkCall(station, call, options = {}) {
       callerPath: item.callerPath,
       levelKey: levelKeyOf(station),
       occam: item.occam,
+      invariant: item.invariant,
       profession: item.profession,
       depth,
       budget: item.budget,
-      time: timeOf(item.budget, item.n),
       startedAt: Date.now(),
       targets: item.targets,
       birthContextTokens: item.birthContextTokens,
       contextWindow: item.contextWindow,
       resolvedModel: item.resolvedModel,
       resolvedThinking: item.resolvedThinking,
-    }, { clock });
+    });
     if (!registered.ok) {
       failed.push({
         index,

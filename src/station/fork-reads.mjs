@@ -302,6 +302,7 @@ function childReceiptText(spec) {
       upscopePath,
       callerPath,
       occam: spec.occam,
+      invariant: spec.invariant ?? "",
       remaining: budgetText(spec.budget),
       targets: targetsText(spec.targets),
     }),

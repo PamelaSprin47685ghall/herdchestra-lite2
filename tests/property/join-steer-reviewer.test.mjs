@@ -12,6 +12,7 @@ import {
 	markReady,
 	readyChildren,
 	registerFork,
+	takeReady,
 } from "../../src/scope/ledger-brackets.mjs";
 import { allReviewerRecords, isReviewerRecord } from "../../src/scope/roles.mjs";
 import { isFirstJoinInTurn } from "../../src/station/domain/fork-join.mjs";
@@ -305,12 +306,83 @@ describe("reviewer-only non-blocking scope_join (JOIN_REVIEWER_ASYNC)", () => {
 		expect(res.isError).not.toBe(true);
 		expect(res.details.code).toBe("JOIN_REVIEWER_ASYNC");
 		expect(res.details.reviewerOnly).toBe(true);
+		expect(res.details.result).toEqual({
+			scope: "/reviewer.alice",
+			role: "reviewer",
+			failed: false,
+			reason: null,
+			record: E["join-reviewer-async"],
+			note: "JOIN_REVIEWER_ASYNC: reviewer still running; no record was joined.",
+			unreceived: ["/reviewer.alice"],
+			persisted: false,
+		});
 		expect(res.content[0].text).toBe(E["join-reviewer-async"]);
 		expect(res.content[0].text).toContain("asynchronous");
 		expect(res.content[0].text).toContain("lack of craftsmanship");
 		// Never entered the parked wait path.
 		expect(h.rootWaits).toBe(0);
 		expect(h.clockPaused).toBe(0);
+	});
+
+	test("api.scope_join inside js receives a ScopeJoinResult object on JOIN_REVIEWER_ASYNC", async () => {
+		const h = makeJoinHarness();
+		h.addFork("r1", "/inspector.ecs/reviewer.verify", { ready: false });
+		h.station.armTurn();
+
+		const res = await jsTicket(
+			h.station,
+			"frame-r1",
+			{ code: "const r = await api.scope_join({}); return { scope: r.scope, record: r.record };" },
+			{},
+			null,
+			{
+				dispatchInnerTool: (_name, innerId, args, ctx, sig, frameId) =>
+					joinTicket(h.station, innerId, args, ctx, sig, {}, frameId),
+			},
+		);
+
+		expect(res.isError).not.toBe(true);
+		expect(res.details.code).toBe("JOIN_REVIEWER_ASYNC");
+		expect(res.details.reviewerOnly).toBe(true);
+		expect(res.details.result.scope).toBe("/inspector.ecs/reviewer.verify");
+		expect(res.details.result.record).toBe(E["join-reviewer-async"]);
+		expect(res.content[0].text).toContain("/inspector.ecs/reviewer.verify");
+		expect(res.content[0].text).toContain("lack of craftsmanship");
+		expect(res.content[0].text).not.toEndWith("\n{}");
+	});
+
+	test("joinTicket still returns ScopeJoinResult when waitForReady exits with JOIN_REVIEWER_ASYNC", async () => {
+		const h = makeJoinHarness();
+		h.addFork("r1", "/reviewer.alice", { ready: false });
+		h.addFork("e1", "/editor.bob", { ready: false });
+		h.station.armTurn();
+
+		const run = joinTicket(h.station, "tc-wait-r#0", {}, {}, null, {}, "tc-wait-r");
+		expect(h.rootWaits).toBe(1);
+
+		// Simulate editor finishing and being consumed while the waiter wakes up
+		// with only the running reviewer left open.
+		markReady(h.ledger, "e1", { record: "edit done" });
+		const taken = takeReady(h.ledger, { ownerId: "root" });
+		expect(taken.ok).toBe(true);
+		expect(taken.fork.forkId).toBe("e1");
+		notifyWaiters(h.registry);
+
+		const res = await run;
+		expect(res.isError).not.toBe(true);
+		expect(res.details.code).toBe("JOIN_REVIEWER_ASYNC");
+		expect(res.details.reviewerOnly).toBe(true);
+		expect(res.details.result).toEqual({
+			scope: "/reviewer.alice",
+			role: "reviewer",
+			failed: false,
+			reason: null,
+			record: E["join-reviewer-async"],
+			note: "JOIN_REVIEWER_ASYNC: reviewer still running; no record was joined.",
+			unreceived: ["/reviewer.alice"],
+			persisted: false,
+		});
+		expect(h.rootWaits).toBe(0);
 	});
 
 	test("still returns the reviewer record immediately when the reviewer is already ready", async () => {

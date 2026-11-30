@@ -26,6 +26,7 @@ const CONTROL_TOOLS = new Set([
   "scope_join",
   "scope_return",
   "scope_abandon",
+  "scope_broadcast",
   "wait",
 ]);
 
@@ -137,11 +138,6 @@ export function touchModelCache(state, key, fields = {}, options = {}) {
   };
   put(state.modelCaches, key, entry);
   return entry;
-}
-
-/** The tightest wall-clock deadline across the branch's own fork, or null. */
-export function branchDeadline(record) {
-  return record && Number.isFinite(record.deadlineAt) ? record.deadlineAt : null;
 }
 
 export {

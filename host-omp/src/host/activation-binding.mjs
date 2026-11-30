@@ -11,6 +11,7 @@ import { prepareChildContext, stopAfterScopeReturn } from "./branch-context.mjs"
 import { childDisplayFor } from "./child-display.mjs";
 import { rememberSession, sessionFor } from "./capture.mjs";
 import { planStationBinding } from "./domain/binding.mjs";
+import { deliverAgentSteer } from "./tickets/steer.mjs";
 
   /**
    * The station fields this host reads, in one place.
@@ -112,6 +113,7 @@ export function resolveStationBinding(station, ctx, forkWiring, options = {}) {
 		display,
 		conversationKey,
 		ownerSession: owner,
+		sendSteer: deliverAgentSteer,
 		prepareChild,
 		createSession,
 		abortChild: options.abortChild ?? null,

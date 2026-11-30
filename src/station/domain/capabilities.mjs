@@ -7,7 +7,6 @@
 // inputs, no I/O.
 
 import { createHash } from "node:crypto";
-import { deadlineInfo } from "../../scope/clock.mjs";
 import {
 	ROLE_CAPACITY,
 	ROLE_INSPECTOR,
@@ -24,6 +23,7 @@ export const BASE_TOOLS = Object.freeze([
 	"scope_join",
 	"scope_return",
 	"scope_abandon",
+	"scope_broadcast",
 	"wait",
 ]);
 
@@ -200,16 +200,7 @@ export function projectCapabilities({
 	});
 }
 
-  /** Wall-clock spans print as `m:ss`, matching the retired scope line. */
-function formatClock(ms) {
-	if (!Number.isFinite(ms) || ms < 0) return "0:00";
-	const totalSeconds = Math.floor(ms / 1000);
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-export function forkRemaining(record, now = Date.now(), clock = null) {
+export function forkRemaining(record) {
 	const out = {};
 	if (!record || typeof record !== "object") return out;
 	const remaining = record.remaining;
@@ -220,14 +211,6 @@ export function forkRemaining(record, now = Date.now(), clock = null) {
 			const left = Number.isFinite(remaining[tool]) ? remaining[tool] : 0;
 			out[tool] = `${formatAmount(left)}/${formatAmount(budget)}`;
 		}
-	}
-	const info = clock && typeof clock.info === "function"
-		? clock.info(record, now)
-		: deadlineInfo(record, now);
-	if (info.bounded) {
-		out.time = info.overtime
-			? "OVERTIME"
-			: `${formatClock(info.leftMs)} left of ${formatClock(record.timeBudgetMs)}`;
 	}
 	const panhandled = Number.isInteger(record.panhandleTotal)
 		? record.panhandleTotal

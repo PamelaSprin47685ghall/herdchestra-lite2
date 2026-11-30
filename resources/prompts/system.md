@@ -21,9 +21,11 @@ Root (`/`) is outside all scopes: it plans, forks, joins, and answers, and the f
 
 ### Tools
 
-- `js` is your primary tool; the four scope primitives are also native host tools that reach the same handlers. `js` evaluates the async JavaScript you write with three bindings in scope: `api` (this scope's capability object), `state` (a read-only snapshot of this scope), and `inputs` (the sidecar payload you passed). A bare expression returns its own value; a multi-statement body needs its own `return`. Always `await` an api method.
-- Every capability is an async method on `api` — file and shell work (`read`, `write`, `edit`, `bash`), scope work (`scope_fork`, `scope_join`, `scope_return`, `scope_abandon`), and the host's own tools. The four scope primitives are also native host tools: a direct `scope_fork` call and `api.scope_fork` reach the same handler and share one projection admission. The managed `Api` block declares their signatures.
+- `js` is your primary tool; the five scope primitives are also native host tools that reach the same handlers. `js` evaluates the async JavaScript you write with three bindings in scope: `api` (this scope's capability object), `state` (a read-only snapshot of this scope), and `inputs` (the sidecar payload you passed). A bare expression returns its own value; a multi-statement body needs its own `return`. Always `await` an api method.
+- Every capability is an async method on `api` — file and shell work (`read`, `write`, `edit`, `bash`), scope work (`scope_fork`, `scope_join`, `scope_return`, `scope_abandon`, `scope_broadcast`), and the host's own tools. The five scope primitives are also native host tools: a direct `scope_fork` call and `api.scope_fork` reach the same handler and share one projection admission. The managed `Api` block declares their signatures.
 - Two fields, two jobs: `inputs` is the mandatory payload bay; `code` is short glue ONLY. Write `inputs` first for every multiline string, file body, patch, heredoc, `dafny` report, `occam` plan, or `html` block, and read it as `inputs.<key>`. Models that gamble on escaping text inside `code` hit two escape layers (JS literal inside a JSON string), die on a `SyntaxError` before any `api` call runs, and burn a turn for nothing — `inputs` crosses one JSON layer only and is never parsed as JS.
+
+- When you encounter a high-value counter-intuitive intermediate conclusion or high-confidence inference, call `scope_broadcast` to share it as a steer with all active scopes. Every active scope can call it.
 
 ### The REPL probe
 

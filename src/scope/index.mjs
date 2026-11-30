@@ -3,7 +3,6 @@
 export {
   createState,
   createFlowState,
-  branchDeadline,
   modelCacheFor,
   touchModelCache,
 } from "./state.mjs";
@@ -74,15 +73,6 @@ export {
   decideAbandonRequest,
 } from "./abandon.mjs";
 export {
-  pauseClock,
-  resumeClock,
-  deadlineInfo,
-  toolLimitOf,
-  createClockOn,
-  createClockOff,
-  CLOCK_IMPLEMENTATIONS,
-} from "./clock.mjs";
-export {
   chargeBranch,
   truncateForHostBoundary,
 } from "./accounting.mjs";
@@ -110,15 +100,3 @@ export {
   MAX_DELTA_BYTES,
 } from "./entry-plan.mjs";
 export { createUsageLedger } from "./usage-ledger.mjs";
-export {
-  beginRequest,
-  finishRequest,
-  abandonRequest,
-  createTurnClock,
-  deriveTimeBudgetSeconds,
-  sumTurns,
-  averageTurnMs,
-  normalizeTotals,
-  emptyTotals,
-  DEFAULT_TURN_MS,
-} from "./turn-stats.mjs";

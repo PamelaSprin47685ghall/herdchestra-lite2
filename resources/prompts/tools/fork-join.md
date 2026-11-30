@@ -76,6 +76,10 @@ Required in normal mode, one of three values. `continue`: rewind and continue, w
 
 `scope_abandon({ target, reason? })` interrupts one `running` scope at exact path `target` — never `/`, never yourself, and never a role wider than yours — and forces its next turn into `ABANDONED` mode where only `scope_return` is bound. It stays `running` briefly while writing its final `dafny`, then turns `done` without rewinding; it does not cascade to other scopes (any subscopes it owned transfer to its caller when it returns). Pass `reason` so the target knows what to preserve in `dafny` and its caller knows why it was stopped. The result reports only whether the request is new or was already pending; it does not repeat the target or the reason. When resolution changed the path (a relative or differently cased name), `resolvedTarget` reports the exact path; otherwise it is absent.
 
+## broadcast.tool
+
+`scope_broadcast({ assumption })` sends the assumption as a steer to all active scopes. Call it when you encounter a high-value counter-intuitive intermediate conclusion or high-confidence inference. Every active scope can call it.
+
 ## join.interrupted
 
 Join interrupted by a user message; no record was received.

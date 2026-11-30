@@ -142,6 +142,7 @@ export function createStationRegistry(options = {}) {
 		if (!station) return;
 		const ledger = station.forkLedgerPort?.() ?? null;
 		const ownerId = station.forkOwnerId?.() ?? null;
+		forkWiring?.retireBroadcast?.(station);
 		station.retire?.();
 		if (ledger) {
 			cancelTree(station, ownerId ?? "root", "session switched");

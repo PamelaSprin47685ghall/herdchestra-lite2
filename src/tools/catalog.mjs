@@ -2,12 +2,13 @@
 //
 // The model's primary entry is `js`. Host and MCP tools stay visible as thin
 // wrappers gated by the same js capability projection. The scope control plane
-// is both a plain function table and four native host tools: a direct call and
+// is both a plain function table and five native host tools: a direct call and
 // `api.scope_*` reach the same ticket, and both answer to the same projection.
 
 import {
 	jsParameters,
 	scopeAbandonParameters,
+	scopeBroadcastParameters,
 	scopeForkParameters,
 	scopeJoinParameters,
 	scopeReturnParameters,
@@ -15,6 +16,7 @@ import {
 import { jsTicket } from "./js-ticket.mjs";
 import {
 	abandonTicket,
+	broadcastTicket,
 	forkTicket,
 	joinTicket,
 	returnTicket,
@@ -68,6 +70,9 @@ const JOIN_DESCRIPTION =
 const RETURN_DESCRIPTION =
 	"Seal or continue this scope with a fresh dafny report. dafny is required. Oath: continue rewinds with the new report; break is a degraded early exit that must confess the shortfall; a_ferocious_audacious_master_would_change_nothing seals only when nothing remains worth changing. In ABANDONED mode it publishes immediately regardless of oath.";
 
+const BROADCAST_DESCRIPTION =
+	"If you encounter a high-value counter-intuitive intermediate conclusion or high-confidence inference, call scope_broadcast to share it as a steer with all active scopes. Available to all active scopes.";
+
 const ABANDON_DESCRIPTION =
 	"Interrupt one running scope at the exact target path. Never /, never this scope, never a wider role. Its next turn binds only scope_return; it does not cascade to scopes it owns. reason is shown to the target and to its caller on join.";
 
@@ -76,7 +81,7 @@ const ABANDON_DESCRIPTION =
  *
  * Signature: `(station, toolCallId, args, ctx, signal, frameId) ->
  * Promise<ToolResult>`. The same table backs both routes: the js runtime calls
- * it through `host.dispatchInnerTool`, and the four native host tools call it
+ * it through `host.dispatchInnerTool`, and the five native host tools call it
  * directly, so one ticket answers both.
  */
 export function createCoreTools({ tickets = {} } = {}) {
@@ -89,6 +94,8 @@ export function createCoreTools({ tickets = {} } = {}) {
 			returnTicket(station, toolCallId, args, ctx, signal, tickets, frameId),
 		scope_abandon: (station, toolCallId, args, ctx) =>
 			abandonTicket(station, toolCallId, args, ctx, tickets),
+		scope_broadcast: (station, toolCallId, args, ctx) =>
+			(tickets.broadcast || broadcastTicket)(station, toolCallId, args, ctx),
 	});
 }
 
@@ -200,6 +207,7 @@ export function createTools({ stationFor, tickets }) {
 		}),
 		controlTool("scope_return", RETURN_DESCRIPTION, scopeReturnParameters),
 		controlTool("scope_abandon", ABANDON_DESCRIPTION, scopeAbandonParameters),
+		controlTool("scope_broadcast", BROADCAST_DESCRIPTION, scopeBroadcastParameters),
 	]);
 }
 

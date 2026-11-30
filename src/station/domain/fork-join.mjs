@@ -122,6 +122,8 @@ export function validateFork(args) {
 	const item = isPlainObject(input) ? input : {};
 	const occam = trimText(item.occam);
 	if (occam === "") return { ok: false, code: "INVALID_OCCAM" };
+	const invariant = trimText(item.invariant);
+	if (invariant === "") return { ok: false, code: "INVALID_INVARIANT" };
 	// A budget is optional: a manager holds no host tool, and a pure-reasoning
 	// inspector may need none. The role check happens in `decideRegister`, once
 	// the path names the role.
@@ -158,6 +160,7 @@ export function validateFork(args) {
 		ok: true,
 		path: rawPath,
 		occam,
+		invariant,
 		profession,
 		budget,
 		targets: hasTargets ? normalizeTargets(targetsRaw) : [],

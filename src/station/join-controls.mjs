@@ -38,6 +38,36 @@ export function allowsReviewerWait(params) {
 	return params !== null && typeof params === "object" && typeof params.craftsmanship === "boolean";
 }
 
+export function reviewerAsyncJoinResult({
+  ledger = null,
+  ownerId = "root",
+  waiting = [],
+} = {}) {
+  const running = Array.isArray(waiting) ? waiting.filter(Boolean) : [];
+  const remaining =
+    ledger && typeof ledger === "object"
+      ? unreceivedChildren(ledger, ownerId)
+          .map((id) => forkOf(ledger, id))
+          .filter(Boolean)
+          .map((record) => publicScopeId(record))
+      : running.map((record) => publicScopeId(record));
+  const scope = running.map((record) => publicScopeId(record)).join(", ");
+  return textResult(E["join-reviewer-async"], {
+    code: "JOIN_REVIEWER_ASYNC",
+    reviewerOnly: true,
+    result: {
+      scope,
+      role: "reviewer",
+      failed: false,
+      reason: null,
+      record: E["join-reviewer-async"],
+      note: "JOIN_REVIEWER_ASYNC: reviewer still running; no record was joined.",
+      unreceived: remaining,
+      persisted: false,
+    },
+  });
+}
+
 export function handleJoinCall(station, call, options = {}) {
   const frame = frameOf(call);
   station.recordFirstToolFrame?.(frame);
@@ -89,10 +119,7 @@ export function handleJoinCall(station, call, options = {}) {
     }
     const waiting = openChildren(ledger, ownerId).map((id) => forkOf(ledger, id));
     if (!allowsReviewerWait(call?.arguments) && allReviewerRecords(waiting)) {
-      return textResult(E["join-reviewer-async"], {
-        code: "JOIN_REVIEWER_ASYNC",
-        reviewerOnly: true,
-      });
+      return reviewerAsyncJoinResult({ ledger, ownerId, waiting });
     }
     return errorResult("NO_READY_CHILD", E["no-ready-subscope"], {
       ownerId,

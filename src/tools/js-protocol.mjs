@@ -19,6 +19,7 @@
 
 export {
 	scopeAbandonParameters,
+	scopeBroadcastParameters,
 	scopeForkParameters,
 	scopeJoinParameters,
 	scopeReturnParameters,
@@ -172,7 +173,7 @@ function argsTypeName(toolName) {
 // The scope control plane's result shapes are fixed by the protocol itself,
 // so they are declared inline once instead of being derived from anywhere.
 const CONTROL_PLANE_BLOCK = `/**
- * The scope control plane. These four primitives always exist in the type
+ * The scope control plane. These five primitives always exist in the type
  * space; whether one is callable this turn is decided by the live binding
  * printed in the REPL probe, never by this declaration.
  */
@@ -251,6 +252,17 @@ interface ScopeAbandonArgs {
   	resolvedTarget?: string;
   }
 
+interface ScopeBroadcastArgs {
+	/** High-value, counter-intuitive intermediate conclusion or high-confidence inference to broadcast as a steer to all active scopes. */
+	assumption: string;
+}
+
+interface ScopeBroadcastResult {
+	delivered: string[];
+	queued: string[];
+	failed: Array<{ scope: string; error: string }>;
+}
+
 interface ScopeReturnArgs {
 	dafny: string;
 	/** Required in normal mode. "continue" rewinds with fresh dafny; a rewind replays context only and never restores budget or clock. "break" is a degraded delivery: a non-root scope seals and must own its shortfall in dafny, while root rewinds and carries the user's dissatisfaction note. The seal value publishes a finished record, and at root ends the work. Ignored in ABANDONED mode (always publishes without rewinding). */
@@ -326,7 +338,8 @@ export function renderCapabilitiesDts(toolSpecs = []) {
 		`\t"scope_fork"(args: ScopeForkArgs): Promise<ScopeForkResult>;`,
 		`\t"scope_join"(args?: ScopeJoinArgs): Promise<ScopeJoinResult>;`,
 		`\t"scope_return"(args: ScopeReturnArgs): Promise<never>;`,
-  		`\t"scope_abandon"(args: ScopeAbandonArgs): Promise<ScopeAbandonResult>;`,
+    		`\t"scope_abandon"(args: ScopeAbandonArgs): Promise<ScopeAbandonResult>;`,
+    		`\t"scope_broadcast"(args: ScopeBroadcastArgs): Promise<ScopeBroadcastResult>;`,
   		`\t"goal"(args: GoalArgs): Promise<unknown>;`,
   	];
 

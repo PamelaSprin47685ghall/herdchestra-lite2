@@ -34,13 +34,13 @@ const messagesOf = (station) =>
  *
  * Unified across Root (depth 0) and Child (depth >= 1):
  * - Oath `continue` -> rewind (`stopLoop: true`) back to birth. A rewind replays
- *   context and the latest report; spent turns, budget, and clock stay spent.
+ *   context and the latest report; spent turns and budget stay spent.
  * - Oath `break` -> degraded delivery. Child seals and delivers to parent
  *   (`stopLoop: true`) and reports `degraded: true`; Root rewinds (`stopLoop:
  *   true`) and marks `downgraded: true`, because a downgrade cannot seal Root.
- * - Oath `a_ferocious_audacious_master_would_change_nothing` -> Child seals and
- *   delivers to parent (`stopLoop: true`); Root promotes without a rewind
- *   (`stopLoop: false`) and writes the final answer.
+ * - Oath `seal` -> Child seals and delivers to parent (`stopLoop: true`);
+ *   Root promotes without a rewind (`stopLoop: false`) and writes the final
+ *   answer.
  * - A missing or other oath value -> `INVALID_RETURN_OATH`; there is no default.
  * - Woken child -> `dafny` forwards to `..`; the parent receives it as a new
  *   `scope_join` and no second return is invented.

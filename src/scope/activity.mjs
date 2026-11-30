@@ -7,16 +7,14 @@ import { forkOf } from "./ledger-charge.mjs";
 import { READY, RUNNING } from "./ledger-brackets.mjs";
 import { publicScopeId, scopeTitle } from "./scope-id.mjs";
 
-export function scopeActivity(ledger, lastOwnerId, rootBusy, clock = null, goal = false) {
+export function scopeActivity(ledger, lastOwnerId, rootBusy, goal = false) {
 	let busy = Number(rootBusy);
 	let idle = Number(!rootBusy);
 	for (const id of ledger.order) {
 		const branch = forkOf(ledger, id);
 		if (!branch) continue;
-		const paused = branch?.clockPausedAt != null &&
-			(!clock || clock.info(branch).bounded !== false);
-		if (branch?.status === RUNNING && !paused) busy++;
-		else if (branch?.status === READY || branch?.status === RUNNING) idle++;
+		if (branch?.status === RUNNING) busy++;
+		else if (branch?.status === READY) idle++;
 	}
 	const lineage = [];
 	const seen = new Set();

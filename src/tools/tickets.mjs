@@ -13,13 +13,50 @@ import { isSoftAbort } from "./beat.mjs";
 import { admitJoin, levelKeyOf, ownerIdOf } from "../station/fork-reads.mjs";
 import { loadDoc } from "../prompts/index.mjs";
 import { notifyWaiters } from "../scope/fork-registry.mjs";
+import { forkOf } from "../scope/ledger-charge.mjs";
+import { openChildren } from "../scope/ledger-brackets.mjs";
 import { waitForReady } from "./join-wait.mjs";
-import { allowsReviewerWait } from "../station/join-controls.mjs";
+import { allowsReviewerWait, reviewerAsyncJoinResult } from "../station/join-controls.mjs";
 import { forkRegistryOf } from "../station/ports-contract.mjs";
+import { processedOf } from "../station/domain/tool-call-ledger.mjs";
+import { forkOf } from "../scope/ledger-charge.mjs";
 
 const errors = loadDoc("errors");
 
 export { TOOL_INTERRUPT_ABORT_REASON } from "./beat.mjs";
+
+const broadcasts = new WeakMap();
+
+export async function broadcastTicket(station, toolCallId, params, ctx, _signal = null, _host = {}, _frameId = null) {
+	const processed = processedOf(station);
+	const cached = processed?.handledFor(toolCallId);
+	if (cached) return cached;
+	if (station.isTurnTerminated?.()) return errorResult("TURN_TERMINATED", "Turn already terminated by scope_return.");
+	const assumption = typeof params === "string" ? params : params?.assumption;
+	if (typeof assumption !== "string" || assumption.trim() === "") {
+		return errorResult("BROADCAST_INVALID", "A non-empty assumption is required.");
+	}
+	if (typeof station.forkBroadcaster !== "function") {
+		return errorResult("BROADCAST_UNAVAILABLE", "Broadcast delivery is unavailable.");
+	}
+	let pending = broadcasts.get(station);
+	if (!pending) { pending = new Map(); broadcasts.set(station, pending); }
+	if (pending.has(toolCallId)) return pending.get(toolCallId);
+	const ledger = station.forkLedgerPort?.();
+	const ownerId = station.forkOwnerId?.();
+	const sender = ownerId ? (forkOf(ledger, ownerId)?.path ?? "/") : "/";
+	const work = Promise.resolve().then(() => station.forkBroadcaster(sender, `[broadcast from ${sender}] ${assumption}`))
+		.then((result) => textResult("scope_broadcast processed.", { result }))
+		.catch((error) => errorResult("BROADCAST_INTERNAL_ERROR", String(error?.message ?? error)))
+		.then((result) => {
+			processed?.setHandled(toolCallId, result);
+			processed?.markCall(toolCallId);
+			try { station.persist?.(); } catch (error) { station.noteError?.("persist", error); }
+			return result;
+		});
+	pending.set(toolCallId, work);
+	try { return await work; } finally { pending.delete(toolCallId); }
+}
 
 /**
  * Open one or more subscopes. The station finishes every state transition before
@@ -50,13 +87,6 @@ function shortCircuitedJoinResult() {
 	});
 }
 
-function reviewerAsyncJoinResult() {
-	return textResult(errors["join-reviewer-async"], {
-		code: "JOIN_REVIEWER_ASYNC",
-		reviewerOnly: true,
-	});
-}
-
 /**
  * Receive one returning subscope (FIFO). The station takes a ready record in one
  * synchronous beat; when none is ready this ticket parks until one is.
@@ -70,7 +100,9 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 		const wait = station.forkWaitPort?.() ?? null;
 		const first = station.executeJoin(toolCallId, params, ctx, frameId);
 		if (first?.details?.code !== "NO_READY_CHILD") {
-			if (first?.details?.result && wait) notifyWaiters?.(wait.registry);
+			if (first?.details?.result && first?.details?.code !== "JOIN_REVIEWER_ASYNC" && wait) {
+				notifyWaiters?.(wait.registry);
+			}
 			return first;
 		}
 		if (!wait) return first;
@@ -83,7 +115,6 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 		}
 		const waited = await (async () => {
 			station.noteRootWait?.(1);
-			station.pauseBranchClock?.();
 			try {
 				return await waitForReady(wait.registry, wait.ledger, {
 					ownerId: ownerIdOf(station),
@@ -94,11 +125,14 @@ export async function joinTicket(station, toolCallId, params, ctx, signal = null
 				});
 			} finally {
 				station.noteRootWait?.(-1);
-				station.resumeBranchClock?.();
 			}
 		})();
 		if (!waited.ok && waited.code === "JOIN_REVIEWER_ASYNC") {
-			return reviewerAsyncJoinResult();
+			const ownerId = ownerIdOf(station);
+			const waiting = wait.ledger
+				? openChildren(wait.ledger, ownerId).map((id) => forkOf(wait.ledger, id))
+				: [];
+			return reviewerAsyncJoinResult({ ledger: wait.ledger, ownerId, waiting });
 		}
 		if (!waited.ok && waited.code === "JOIN_INTERRUPTED" && isSoftAbort(signal?.reason)) {
 			// A queued user message short-circuits the join: no error, no receipt,

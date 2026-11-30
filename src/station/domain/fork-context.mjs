@@ -49,6 +49,7 @@ const UNBOUND = Object.freeze({
 	interruptScope: () => false,
 	childOutcome: () => null,
 	setChildOutcome: null,
+	broadcast: null,
 	spawnChild: null,
 	abortChildren: () => 0,
 	display: null,
@@ -81,6 +82,7 @@ export function createForkContext({
 	interruptScope = null,
 	childOutcome = null,
 	setChildOutcome = null,
+	broadcast = null,
 	spawnChild = null,
 	abortChildren = null,
 	display = null,
@@ -118,6 +120,7 @@ export function createForkContext({
 		childOutcome: typeof childOutcome === "function" ? childOutcome : () => null,
 		setChildOutcome:
 			typeof setChildOutcome === "function" ? setChildOutcome : null,
+		broadcast,
 		spawnChild,
 		abortChildren:
 			typeof abortChildren === "function" ? abortChildren : () => 0,

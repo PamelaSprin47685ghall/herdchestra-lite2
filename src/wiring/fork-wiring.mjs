@@ -137,6 +137,68 @@ export function attachBaseForkPorts(station, wiring, options = {}) {
 	return state;
 }
 
+// Mailboxes are local to a ledger. They never enter the persisted state.
+function mailboxMap(wiring, ledger) {
+	if (!(wiring.mailboxes instanceof WeakMap)) wiring.mailboxes = new WeakMap();
+	let map = wiring.mailboxes.get(ledger);
+	if (!map) { map = new Map(); wiring.mailboxes.set(ledger, map); }
+	return map;
+}
+
+function pendingMailbox(wiring, ledger, id, path) {
+	const box = { path, queue: [], session: null, send: null, tail: Promise.resolve(), closed: false };
+	mailboxMap(wiring, ledger).set(id, box);
+	return box;
+}
+
+function closeMailbox(wiring, ledger, id, box) {
+	if (!box) return;
+	box.closed = true;
+	box.queue.length = 0;
+	const map = mailboxMap(wiring, ledger);
+	if (map.get(id) === box) map.delete(id);
+}
+
+function sendMailbox(box, text) {
+	const send = box.tail.then(() => {
+		if (box.closed) throw new Error("Scope closed before delivery.");
+		if (typeof box.send !== "function") throw new Error("Steer delivery is unavailable.");
+		return box.send(box.session, text);
+	});
+	box.tail = send.catch(() => {});
+	return send;
+}
+
+function activateMailbox(box, session, send, report) {
+	if (!box || box.closed) return;
+	box.session = session;
+	box.send = send;
+	for (const text of box.queue.splice(0)) {
+		sendMailbox(box, text).catch((error) => report?.("broadcast", error, { scope: box.path }));
+	}
+}
+
+async function broadcastToLedger(wiring, ledger, sender, text) {
+	const map = mailboxMap(wiring, ledger);
+	const targets = [];
+	const root = map.get("/");
+	if (root && !root.closed) targets.push(["/", root]);
+	for (const id of ledger.order ?? []) {
+		const record = ledger.forks?.[id];
+		if (record?.status !== "running") continue;
+		targets.push([record.path ?? id, map.get(id)]);
+	}
+	targets.sort((a, b) => Number(a[0] === sender) - Number(b[0] === sender));
+	const result = { delivered: [], queued: [], failed: [] };
+	await Promise.all(targets.map(async ([scope, box]) => {
+		if (!box || box.closed) { result.failed.push({ scope, error: "Scope delivery is unavailable." }); return; }
+		if (!box.session) { box.queue.push(text); result.queued.push(scope); return; }
+		try { await sendMailbox(box, text); result.delivered.push(scope); }
+		catch (error) { result.failed.push({ scope, error: String(error?.message ?? error) }); }
+	}));
+	return result;
+}
+
 function runningMapOf(base, process) {
 	const ledger = base?.ledger;
 	const table = process?.runningByLedger ?? null;
@@ -166,7 +228,10 @@ function spawnPortFor(station, base, binder, options, wiring, process) {
 			persistRoot: () => station.persist?.(),
 		});
 		setIdentity(base.registry, spec.forkId, identity);
+		const box = pendingMailbox(wiring, base.ledger, spec.forkId, spec.path);
 		const ports = {
+			activateBroadcast: (session) => activateMailbox(box, session, options.sendSteer, wiring.report),
+			closeBroadcast: () => closeMailbox(wiring, base.ledger, spec.forkId, box),
 			registry: base.registry,
 			ledger: base.ledger,
 			display: { attach: binder.attachDisplay },
@@ -186,6 +251,7 @@ function spawnPortFor(station, base, binder, options, wiring, process) {
 				}),
 		};
 		(wiring.spawn ?? spawnChildTicket)(spec, ports).catch((error) => {
+			ports.closeBroadcast();
 			wiring.report?.("fork", error, { forkId: spec.forkId, phase: "ticket" });
 			writeFrozenOutcome(base.registry, spec.forkId, {
 				record: "",
@@ -213,6 +279,18 @@ export function bindHostForkPorts(station, wiring, options = {}) {
 	}
 	base = states?.get(station) ?? base;
 	const process = processOf(wiring, base?.registry ?? null);
+	if (base?.ledger && wiring) {
+		station.bindForkPorts({ broadcastPort: (sender, text) => broadcastToLedger(wiring, base.ledger, sender, text) });
+		if (!base.identity && options.ownerSession) {
+			const old = base.rootMailbox;
+			if (!old || old.session !== options.ownerSession || old.send !== options.sendSteer) {
+				if (old) closeMailbox(wiring, base.ledger, "/", old);
+				const box = pendingMailbox(wiring, base.ledger, "/", "/");
+				activateMailbox(box, options.ownerSession, options.sendSteer, wiring.report);
+				base.rootMailbox = box;
+			}
+		}
+	}
 
 	const host = wiring && typeof wiring === "object" ? wiring : {};
 	if (station && typeof station === "object") {
@@ -282,12 +360,17 @@ export function createForkWiring(adapters = {}, bindings = {}) {
 		// per-station attach records and the display holder all live here.
 		process: createForkProcess({ registry }),
 		states: new WeakMap(),
+		mailboxes: new WeakMap(),
 		ledger: null,
 		report: bindings.report ?? null,
 		spawn: bindings.spawn ?? null,
 	};
 	wiring.attach = (station, options) => attachBaseForkPorts(station, wiring, options);
 	wiring.bind = (station, options) => bindHostForkPorts(station, wiring, options);
+	wiring.retireBroadcast = (station) => {
+		const base = wiring.states.get(station);
+		if (base?.ledger && base.rootMailbox) closeMailbox(wiring, base.ledger, "/", base.rootMailbox);
+	};
 	wiring.identityForAgent = (agentId) => identityForAgent(wiring.registry, agentId);
 	return wiring;
 }

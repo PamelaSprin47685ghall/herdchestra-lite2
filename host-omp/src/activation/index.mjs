@@ -146,7 +146,7 @@ export function wireExtension(pi, pricingCatalog, diagnosis = null, env = proces
 	bindScopeView(engine.scopes);
 	registerProcessUserAbortEngine(engine);
 	// Wrap every tool before the first request is assembled: `js` builds the
-	// `api` object, the four scope primitives stay native but share the same
+	// `api` object, the scope primitives stay native but share the same
 	// projection admission, and all other tools are thin wrappers.
 	installToolConfiscation(pi, () => engine);
 	const hooks = wireHooks(pi, engine);

@@ -28,13 +28,8 @@
   import {
   	chargeBranch,
 	createBracketLedger,
-	abandonRequest,
-	beginRequest,
-	createTurnClock,
 	createUsageLedger,
-	finishRequest,
 	isFreeCall,
-	markLedgerStructDirty,
 	planLedgerEntry,
 	planStateEntry,
 	truncateForHostBoundary,
@@ -48,7 +43,6 @@
 	updateRootMeta,
 } from "../scope/index.mjs";
 import { takeReturnNudge } from "../scope/return-nudge.mjs";
-import { recordTurnSample } from "../scope/turn-stats.mjs";
 import {
 	adoptLedger,
 	conversationKeyOf,
@@ -317,14 +311,6 @@ export class SessionStation {
 		// The printed-tree baseline and the receipt bookkeeping: one value each.
 		this.baseline = createDirectoryBaseline();
 		this.projection = createProjectionState();
-		// Request windows are process-local. A reload keeps the two totals on the
-		// ledger and starts the next request from an empty clock.
-		this.turnClock = createTurnClock();
-		this.turnModelKey = "";
-		// assistant_message and message_end can both deliver the same object.
-		// Identity, not startedAt, is what stops a late copy from closing the
-		// next request.
-		this.countedRequests = new WeakSet();
 		this.usage = createUsageLedger({
 			state: this.state,
 			contextMessages: () => this.contextMessages(),
@@ -356,7 +342,6 @@ export class SessionStation {
 			? portTable
 			: Object.freeze({ ...portTable });
 		this.ports = Object.freeze({
-			clock: implementations.clock,
 			herd: implementations.herd.bindState(this.state),
 		});
 	}
@@ -417,6 +402,12 @@ export class SessionStation {
 
 	// The bundle holds the spawner factory, exactly the shape the wiring builds:
 	// calling the facade yields the spawner the fork handler invokes per item.
+	forkBroadcaster(sender, text) {
+		const send = (this.fork ?? UNBOUND).broadcast;
+		if (typeof send !== "function") throw new Error("Broadcast delivery is unavailable.");
+		return send(sender, text);
+	}
+
 	childSpawnPort() {
 		const spawn = (this.fork ?? UNBOUND).spawnChild;
 		return typeof spawn === "function" ? spawn() : null;
@@ -463,6 +454,7 @@ export class SessionStation {
 		abortChildrenPort = null,
 		interruptScopePort = null,
 		childSpawnPort = null,
+		broadcastPort = null,
 		noteRootWait = null,
 		noteScopeRequest = null,
 	} = {}) {
@@ -497,6 +489,7 @@ export class SessionStation {
 					typeof setChildOutcome === "function"
 						? setChildOutcome
 						: current.setChildOutcome,
+				broadcast: broadcastPort ?? current.broadcast,
 				spawnChild: childSpawnPort ?? current.spawnChild,
 				abortChildren: abortChildrenPort ?? current.abortChildren,
 				noteRootWait: noteRootWait ?? current.noteRootWait,
@@ -523,7 +516,6 @@ export class SessionStation {
 	// property layer, because a getter per field hides nothing.
 
 	onUsageMessage(message, ctx) {
-		this.finishRequestSample(Date.now(), message);
 		this.usage.onMessage(message, ctx);
 		this.noteDirectoryUsage(message);
 		// The baseline advances only on an assistant reply that was neither
@@ -623,46 +615,12 @@ export class SessionStation {
 		}
 	}
 
-	/**
-	 * One LLM request completed. An open window is the request; usage is not
-	 * required. A non-assistant message, or a second delivery of an assistant
-	 * message already counted, leaves the window alone.
-	 */
-	finishRequestSample(now = Date.now(), message = null) {
-		if (message?.role !== "assistant") return null;
-		if (this.countedRequests?.has(message)) return null;
-		const totals = this.brackets?.totals;
-		if (!totals) return null;
-		const delta = finishRequest(this.turnClock, totals, now);
-		if (delta == null) return null;
-		// `finishRequest` adds to `ledger.totals` in place. The shared snapshot
-		// reuses the previous ledger copy, so a moved total must be announced or
-		// the next persisted snapshot would keep the old number.
-		markLedgerStructDirty(this.brackets);
-		const key = modelKeyOf(message);
-		if (key !== "") {
-			this.turnModelKey = key;
-			recordTurnSample(this.brackets, key, delta);
-		}
-		this.countedRequests?.add(message);
-		return delta;
-	}
-
-	beginRequestSample(now = Date.now()) {
-		return beginRequest(this.turnClock, now);
-	}
-
-	abandonRequestSample() {
-		return abandonRequest(this.turnClock);
-	}
-
 	// -- Persistence ---------------------------------------------------------
 
 	retire() {
 		if (this.retired) return false;
 		this.retired = true;
 		this.anchor?.retire?.();
-		this.abandonRequestSample?.();
 		this.resetTurnTerminated?.();
 		this.clearRootRewind?.();
 		this.resetGoalFallbackState?.();
@@ -824,29 +782,6 @@ export class SessionStation {
 		return ownerId && ledger ? (ledger.forks?.[ownerId] ?? null) : null;
 	}
 
-	/** The injected clock implementation; `on` is the port's default. */
-	clockPort() {
-		return this.ports.clock;
-	}
-
-	/**
-	 * Freeze this branch's clock while it waits on another bracket. The root
-	 * owns no record, so it has nothing to pause.
-	 */
-	pauseBranchClock() {
-		return this.clockPort().pause(this.branchRecord());
-	}
-
-	/** Resume the clock and give back exactly the paused span. */
-	resumeBranchClock() {
-		return this.clockPort().resume(this.branchRecord());
-	}
-
-	/** The deadline is measured, never handed to a host as a call limit. */
-	toolTimeLimit() {
-		return this.clockPort().toolLimit(this.branchRecord());
-	}
-
 	/** Observed token density, clamped to a safe band. */
 	tokensPerCharFor(key) {
 		return this.usage.tokensPerCharFor(key);
@@ -923,12 +858,6 @@ export class SessionStation {
 			if (typeof spec?.name === "string" && spec.name !== "") hostToolNames.push(spec.name);
 		}
 		const readOnly = this.policy(ctx) === READ_ONLY_SUBAGENT;
-		let clock = null;
-		try {
-			clock = typeof this.clockPort === "function" ? (this.clockPort() ?? null) : null;
-		} catch {
-			clock = null;
-		}
 		return {
 			isChild,
 			autopilot: this.state?.relay?.goal === true,
@@ -939,7 +868,7 @@ export class SessionStation {
 			canStop: this.state?.relay?.canStop === true,
 			contextOverHalf: this.contextNudgeArmed(),
 			abandoned,
-			remaining: clock ? forkRemaining(record, Date.now(), clock) : null,
+			remaining: forkRemaining(record),
 			selfPath,
 			readOnly,
 			role: readOnly
@@ -1525,8 +1454,8 @@ export class SessionStation {
 		return onHerdCommand(this, args);
 	}
 
-	onGoalCommand(args, ctx = null) {
-		return onGoalCommand(this, args, ctx);
+	onGoalCommand(args, ctx = null, options = {}) {
+		return onGoalCommand(this, args, ctx, options);
 	}
 
 	/**
@@ -1841,7 +1770,6 @@ export class SessionStation {
 	}
 
 	onSessionStop(ctx, evidence = null) {
-		this.abandonRequestSample();
 		return onSessionStop(this, ctx, evidence);
 	}
 
@@ -1877,10 +1805,6 @@ export class SessionStation {
 	}
 
 	onBeforeAgentStart(event, ctx) {
-		// A failed request leaves its window open. The next agent turn starts
-		// here, before before_provider_request, so dropping it cannot erase a
-		// request that already finished (startedAt is already null).
-		this.abandonRequestSample();
 		return onBeforeAgentStart(this, event, ctx);
 	}
 }

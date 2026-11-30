@@ -286,7 +286,9 @@ export async function spawnChildTicket(spec, ports) {
 			return true;
 		};
 
-		await prompt(spec.receipt);
+		const firstPrompt = prompt(spec.receipt);
+		ports.activateBroadcast?.(session);
+		await firstPrompt;
 
 		let bracket = forkOf(ledger, spec.forkId);
 		while (bracket && bracket.status === "running") {
@@ -398,6 +400,7 @@ export async function spawnChildTicket(spec, ports) {
 		report?.("fork", error, { forkId: spec.forkId });
 		return finish();
 	} finally {
+		ports.closeBroadcast?.();
 		unregisterRunning?.();
 		unregisterLiveInterrupt(registry, spec.forkId);
 		detachTermination?.();

@@ -83,8 +83,7 @@ export function notePanhandled(record, tool, options = {}) {
   }
   const at = Number.isFinite(options.now) ? options.now : Date.now();
   const callId = typeof options.callId === "string" && options.callId !== "" ? options.callId : null;
-  // One entry per call: a call that both ran past its turns and ended past
-  // the deadline is one debt, not two.
+  // One entry per call.
   //
   // The whole step goes through the door, so the mark is part of the write
   // rather than a call the next path has to remember. The callback returns
@@ -163,48 +162,23 @@ function readTools(value) {
   return { ok: true, tools };
 }
 
-function readSeconds(value) {
-  if (value === undefined) return { ok: true, seconds: 0 };
-  if (!Number.isInteger(value) || value <= 0) {
-    return failure(
-      "GRANT_INVALID_SECONDS",
-      "seconds must be a whole number of seconds, at least 1.",
-    );
-  }
-  return { ok: true, seconds: value };
-}
-
 /**
- * Validate and add tool turns and seconds to one record's account. The caller
- * owns the status gate; validation runs before any mutation. There is no
- * ceiling on the result: a scope that holds more work holds more turns.
+ * Validate and add tool turns to one record's account. The caller owns the
+ * status gate; validation runs before any mutation. There is no ceiling on
+ * the result: a scope that holds more work holds more turns.
  */
-export function grantBudget(record, request = {}, options = {}) {
+export function grantBudget(record, request = {}) {
   if (!record || typeof record !== "object") {
     return failure("UNKNOWN_FORK", "No branch record to grant.");
   }
   const source = isPlainObject(request) ? request : {};
   const wanted = readTools(source.tools);
   if (!wanted.ok) return wanted;
-  const timed = readSeconds(source.seconds);
-  if (!timed.ok) return timed;
   const tools = wanted.tools;
-  const seconds = timed.seconds;
-  if (Object.keys(tools).length === 0 && seconds === 0) {
+  if (Object.keys(tools).length === 0) {
     return failure(
       "GRANT_EMPTY",
-      "Name at least one tool budget, or ask for seconds.",
-    );
-  }
-  if (
-    seconds > 0 &&
-    !Number.isFinite(record.deadlineAt) &&
-    record.status !== "blocked" &&
-    options?.allowClockOff !== true
-  ) {
-    return failure(
-      "GRANT_CLOCK_OFF",
-      "This branch has no wall clock to extend; ask for tool budget instead.",
+      "Name at least one tool budget.",
     );
   }
 
@@ -228,16 +202,6 @@ export function grantBudget(record, request = {}, options = {}) {
         (Object.hasOwn(target.remaining, tool) ? target.remaining[tool] : 0) + added,
       );
     }
-    if (seconds > 0) {
-      target.timeBudgetMs =
-        (Number.isFinite(target.timeBudgetMs) ? target.timeBudgetMs : 0) +
-        seconds * 1000;
-      if (Number.isFinite(target.deadlineAt)) {
-        target.deadlineAt += seconds * 1000;
-      }
-      // A grant that moves the deadline back into the future ends overtime.
-      target.overtimeAt = null;
-    }
   });
-  return { ok: true, tools: { ...tools }, seconds, record };
+  return { ok: true, tools: { ...tools }, record };
 }

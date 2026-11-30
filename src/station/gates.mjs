@@ -457,7 +457,7 @@ function onHerdCommand(station, args) {
  * by the sealed delivery. Every state change lands before the tail dispatch, so
  * the ticket's synchronous prefix never sees a half-updated relay.
  */
-  function onGoalCommand(station, args, ctx = null) {
+  function onGoalCommand(station, args, ctx = null, options = {}) {
   	if (station.portTable?.herd !== "on") {
   		return {
   			ok: false,
@@ -485,7 +485,12 @@ function onHerdCommand(station, args) {
 		// Nothing is committed until the official `/goal` accepted the objective.
 		// The ticket calls `commitGoalSession` with the epoch handed out here.
 		const epoch = station.nextGoalEpoch();
-		return goalTicket(ctx, { kind: "goal", text: parsed.text, epoch });
+		return goalTicket(ctx, {
+			kind: "goal",
+			text: parsed.text,
+			epoch,
+			...(options?.skipPrompt === true ? { skipPrompt: true } : {}),
+		});
 	}
   	// A harness without the host ticket keeps the historical plain-message path.
   	station.syncOfficialGoalState(null, false);

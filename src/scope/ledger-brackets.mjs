@@ -8,7 +8,6 @@
 import { decideAbandon } from "./abandon.mjs";
 import { roleOfSegment } from "./roles.mjs";
 import { isPlainObject } from "../core/primitives.mjs";
-import { emptyTotals } from "./turn-stats.mjs";
 import { subscopePath } from "./path.mjs";
 import {
   markLedgerStructDirty,
@@ -65,9 +64,6 @@ export function createBracketLedger() {
     order: [],
     queues: {},
     levels: {},
-    // Session-wide request timing. Shared by reference across scopes, so k
-    // concurrent requests add k durations and k turns. Missing on old snapshots.
-    totals: emptyTotals(),
   };
   registerLedger(ledger);
   return ledger;
@@ -170,8 +166,7 @@ export function requestAbandon(ledger, forkId, { by = "/", reason = null } = {})
  * Register one left bracket. Returns the fork record. Nothing blocks, so the
  * parent may register several forks in one beat.
  */
-export function registerFork(ledger, spec, options = {}) {
-  const { clock = null } = options;
+export function registerFork(ledger, spec) {
   const s = spec && typeof spec === "object" ? spec : {};
   if (!isNonEmptyString(s.forkId)) {
     return failure("INVALID_FORK_ID", "forkId must be a non-empty string.");
@@ -185,16 +180,14 @@ export function registerFork(ledger, spec, options = {}) {
   if (!isNonEmptyString(s.occam)) {
     return failure("INVALID_OCCAM", "occam must be a non-empty string.");
   }
+  if (!isNonEmptyString(s.invariant)) {
+    return failure("INVALID_INVARIANT", "invariant must be a non-empty string.");
+  }
   if (!isDepth(s.depth)) {
     return failure("INVALID_DEPTH", "depth must be a non-negative integer.");
   }
   if (s.budget !== undefined && !validBudget(s.budget)) {
     return failure("INVALID_BUDGET", "The `budget` field must be a plain object of non-negative turns.");
-  }
-  if (s.time !== undefined && s.time !== null) {
-    if (typeof s.time !== "number" || !Number.isFinite(s.time) || s.time <= 0) {
-      return failure("INVALID_TIME", "time must be a positive number of seconds.");
-    }
   }
   const upscopePath =
     typeof s.upscopePath === "string" && s.upscopePath.startsWith("/")
@@ -226,13 +219,9 @@ export function registerFork(ledger, spec, options = {}) {
   const remaining = copyCounts(budget);
   const spent = {};
   for (const tool of Object.keys(budget)) put(spent, tool, 0);
-  const timeBudgetMs = typeof s.time === "number" ? Math.round(s.time * 1000) : null;
   const startedAt = Number.isFinite(s.startedAt) ? s.startedAt : null;
   ledger.seq += 1;
   ledger.dirSeq = (Number.isInteger(ledger.dirSeq) ? ledger.dirSeq : 0) + 1;
-  // The injected clock below may throw or synchronously persist before the
-  // fork is inserted. The sequence has already advanced in either case, so
-  // make that partial change visible to every persistence consumer now.
   markLedgerStructDirty(ledger);
   const targets = Array.isArray(s.targets)
     ? s.targets.map((target) => target)
@@ -250,6 +239,7 @@ export function registerFork(ledger, spec, options = {}) {
     callerPath,
     levelKey,
     occam: s.occam.trim(),
+    invariant: s.invariant.trim(),
     profession: typeof s.profession === "string" ? s.profession.trim() : "",
     depth: s.depth,
     childDepth: s.depth + 1,
@@ -301,19 +291,9 @@ export function registerFork(ledger, spec, options = {}) {
     budget,
     remaining,
     spent,
-    timeBudgetMs,
     startedAt,
-    deadlineAt: null,
-    overtimeAt: null,
-    // Waiting for another branch is not this branch's work. A pause freezes
-    // the remaining time; resume shifts the deadline by the paused span.
-    clockPausedAt: null,
-    pausedMs: 0,
   };
   registerRecord(ledger, record);
-  if (clock && typeof clock.start === "function") {
-    clock.start(record, timeBudgetMs, startedAt);
-  }
   put(ledger.forks, s.forkId, record);
   ledger.order.push(s.forkId);
   markRecordDirty(ledger, s.forkId);

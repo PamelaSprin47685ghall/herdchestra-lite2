@@ -1,4 +1,4 @@
-// JSON Schemas for the four scope control-plane tools.
+// JSON Schemas for the five scope control-plane tools.
 //
 // These schemas are the single source for native tool registration. The
 // TypeScript declaration block in js-protocol.mjs is the only prose copy;
@@ -94,6 +94,19 @@ export const scopeReturnParameters = Object.freeze({
 			],
 			description:
 				"continue rewinds with the new report; break is a degraded early exit that must confess the shortfall; the seal value publishes only when nothing remains worth changing. In ABANDONED mode any value publishes immediately.",
+		},
+	},
+});
+
+export const scopeBroadcastParameters = Object.freeze({
+	type: "object",
+	additionalProperties: false,
+	required: ["assumption"],
+	properties: {
+		assumption: {
+			type: "string",
+			minLength: 1,
+			description: "High-value, counter-intuitive intermediate conclusion or high-confidence inference to broadcast as a steer to all active scopes.",
 		},
 	},
 });

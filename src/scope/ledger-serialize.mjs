@@ -1,9 +1,8 @@
 // Ledger persistence: validate, serialize, and restore the bracket tree.
-// Pure data; no clock, no I/O. The tree is a domain fact, so it is stored with
+// Pure data; no I/O. The tree is a domain fact, so it is stored with
 // the scope state and restored with it.
 
 import { isPlainObject } from "../core/primitives.mjs";
-import { normalizeTotals } from "./turn-stats.mjs";
 import { ledgerMeta, noteSnapshotStep, registerRecord } from "./ledger-cache.mjs";
 
 import { FAILED, JOINED, READY, RUNNING, createBracketLedger, pairingProblems, rehomeReadyResults } from "./ledger-brackets.mjs";
@@ -135,6 +134,7 @@ export function validRecord(forkId, record) {
   if (record.forkId !== forkId) return false;
   if (!isNonEmptyString(record.ownerId)) return false;
   if (!isNonEmptyString(record.occam)) return false;
+  if (!isNonEmptyString(record.invariant)) return false;
   if (!isDepth(record.depth)) return false;
   if (!STATUSES.has(record.status)) return false;
   if (!Number.isInteger(record.openSeq) || record.openSeq < 0) return false;
@@ -236,13 +236,6 @@ function shapeOk(value, { mirror }) {
     if (Object.keys(value.forks).length !== seen.size) return false;
   }
   if (value.levels !== undefined && !isPlainObject(value.levels)) return false;
-  if (value.totals !== undefined && value.totals !== null) {
-    if (!isPlainObject(value.totals)) return false;
-    const turnMs = value.totals.turnMs;
-    const turns = value.totals.turns;
-    if (turnMs !== undefined && (!Number.isFinite(turnMs) || turnMs < 0)) return false;
-    if (turns !== undefined && (!Number.isFinite(turns) || turns < 0)) return false;
-  }
   return true;
 }
 
@@ -473,7 +466,6 @@ export function serializeLedgerShared(ledger) {
         order: previous.order,
         queues: previous.queues,
         levels: previous.levels,
-        totals: previous.totals,
       };
       const moved = new Set(meta.dirtyForks);
       meta.snapshot = next;
@@ -531,7 +523,6 @@ export function serializeLedgerShared(ledger) {
     order: copyData(ledger.order),
     queues: copyData(ledger.queues),
     levels: copyData(ledger.levels),
-    totals: copyData(ledger.totals),
   };
   meta.snapshot = next;
   meta.snapshotForkCount = live.size;
@@ -564,7 +555,6 @@ export function restoreLedgerChecked(value) {
       ...copyData(value.root),
     };
   }
-  out.totals = normalizeTotals(value.totals);
   for (const forkId of value.order) {
     put(out.forks, forkId, copyData(value.forks[forkId]));
     out.order.push(forkId);

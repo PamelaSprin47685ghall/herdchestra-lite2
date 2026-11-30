@@ -213,7 +213,6 @@ export function planLedgerEntry(state, previousBrackets = null) {
             closedSeq: next.closedSeq,
             receiveSeq: next.receiveSeq,
             root: next.root,
-            totals: next.totals,
           }
         : null,
     },
@@ -238,7 +237,6 @@ const LEDGER_HEAD_FIELDS = [
   "closedSeq",
   "receiveSeq",
   "root",
-  "totals",
 ];
 
 // Every key a head may carry, including the id lists that older entries wrote

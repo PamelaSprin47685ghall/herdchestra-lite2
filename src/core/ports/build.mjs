@@ -8,7 +8,6 @@
 import { resolvePorts } from "./resolve.mjs";
 import { createHerdOff, createHerdOn } from "../../features/herd/index.mjs";
 import { parseFeatureEnv } from "../../features/herd/features.mjs";
-import { createClockOff, createClockOn } from "../../scope/clock.mjs";
 
 function detailOf(refusal) {
 	const available = Array.isArray(refusal.available) ? refusal.available.join(", ") : "";
@@ -42,7 +41,6 @@ export function buildPorts(env = process.env) {
 	}
 	const names = { ...resolved.ports };
 	const implementations = {
-		clock: names.clock === "off" ? createClockOff() : createClockOn(),
 		herd: {
 			name: names.herd,
 			bindState(store) {

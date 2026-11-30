@@ -2,7 +2,12 @@
 
 import { record } from "../diagnostics.mjs";
 
-/** Fire-and-forget steer delivery. The scope result already reports the send. */
+/** Send one agent steer and report host errors to the caller. */
+export async function deliverAgentSteer(pi, text) {
+	if (typeof pi?.sendUserMessage !== "function") throw new Error("Steer delivery is unavailable.");
+	await pi.sendUserMessage(text, { deliverAs: "steer", attribution: "agent" });
+}
+
 export async function sendSteerTicket(pi, text) {
 	if (!text) return;
 	try {

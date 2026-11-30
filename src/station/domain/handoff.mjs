@@ -11,7 +11,7 @@ import { renderChildRecord } from "../../transcript/replay.mjs";
 import { loadDoc, render } from "../../prompts/index.mjs";
 
 export const RETURN_OATH_KEY = "signed_sealed_hands_off_nothing_left_on_the_table";
-export const RETURN_OATH_VALUE = "a_ferocious_audacious_master_would_change_nothing";
+export const RETURN_OATH_VALUE = "seal";
 export const RETURN_OATH_CONTINUE = "continue";
 export const RETURN_OATH_BREAK = "break";
 
@@ -43,7 +43,7 @@ export function parseReturnOath(args) {
  *
  * The oath is exactly one of three values:
  * - `continue` rewinds and carries the latest `dafny` forward. A rewind replays
- *   context only; it never refunds or re-mints a spent turn, budget, or clock.
+ *   context only; it never refunds or re-mints a spent turn or budget.
  * - `break` is a degraded delivery. A non-root scope seals and delivers exactly
  *   like the seal value and owns its shortfall in `dafny`; Root rewinds instead,
  *   because a downgrade cannot seal Root.

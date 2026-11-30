@@ -10,7 +10,7 @@ import { planLedgerEntry } from "../../src/scope/ledger-entry.mjs";
 import { createState } from "../../src/scope/state.mjs";
 import { serializeStateCore } from "../../src/scope/state-codec.mjs";
 import { planStateEntry, splitState } from "../../src/scope/state-delta.mjs";
-import { projectCapabilities } from "../../src/station/domain/capabilities.mjs";
+import { forkRemaining, projectCapabilities } from "../../src/station/domain/capabilities.mjs";
 import { decideRegister, validateFork, validateForkBatch } from "../../src/station/domain/fork-join.mjs";
 import { childReceiptText, handleForkCall } from "../../src/station/fork-controls.mjs";
 import {
@@ -40,19 +40,21 @@ import { arbBudgetMap, arbNonRootScopePath, arbRole } from "../helpers/arbitrari
 // 4.1 Fork batch validation & atomicity (ST-FORK-1..3)
 // ---------------------------------------------------------------------------
 describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FORK-1..4)", () => {
-	test("ST-FORK-1: validateForkBatch 全有或全无，要求非空 occam，失败时 index ∈ {-1} ∪ [0, n-1]", () => {
+	test("ST-FORK-1: validateForkBatch 全有或全无，要求非空 occam 与 invariant，失败时 index ∈ {-1} ∪ [0, n-1]", () => {
 		const validItemArb = fc.record({
 			path: arbNonRootScopePath,
 			occam: fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim().length > 0),
+			invariant: fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim().length > 0),
 			profession: fc.string({ minLength: 1, maxLength: 20 }).filter((s) => s.trim().length > 0),
 			budget: arbBudgetMap,
 		});
 		const badItemArb = fc.oneof(
 			fc.constant({}),
 			fc.constant(null),
-			fc.record({ path: fc.constant("/"), occam: fc.constant(""), profession: fc.constant("") }),
+			fc.record({ path: fc.constant("/"), occam: fc.constant(""), invariant: fc.constant(""), profession: fc.constant("") }),
 			fc.record({ path: fc.constant("inspector.a"), fsm: fc.constant("legacy"), profession: fc.constant("p") }),
-			fc.record({ path: fc.constant("bad*glob"), occam: fc.constant("SEQ\n  S0"), profession: fc.constant("p") }),
+			fc.record({ path: fc.constant("inspector.a"), occam: fc.constant("SEQ\n  S0"), invariant: fc.constant("  "), profession: fc.constant("p") }),
+			fc.record({ path: fc.constant("bad*glob"), occam: fc.constant("SEQ\n  S0"), invariant: fc.constant("inv"), profession: fc.constant("p") }),
 		);
 
 		fc.assert(
@@ -77,13 +79,15 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 			{ numRuns: 300 },
 		);
 
-		expect(validateFork({ path: "inspector.a", occam: "  " }).code).toBe("INVALID_OCCAM");
-		expect(validateFork({ path: "inspector.a", fsm: "old" }).code).toBe("INVALID_OCCAM");
+		expect(validateFork({ path: "inspector.a", occam: "  ", invariant: "inv" }).code).toBe("INVALID_OCCAM");
+		expect(validateFork({ path: "inspector.a", fsm: "old", invariant: "inv" }).code).toBe("INVALID_OCCAM");
+		expect(validateFork({ path: "inspector.a", occam: "SEQ\n  S0", invariant: "  " }).code).toBe("INVALID_INVARIANT");
+		expect(validateFork({ path: "inspector.a", occam: "SEQ\n  S0" }).code).toBe("INVALID_INVARIANT");
 	});
 
-	test("ST-FORK-3 & ST-FORK-4: reviewer 全局单槽互斥、Golden workflow 拓扑准入与出生回执精确计价", () => {
-		const mk = (path, occam = "SEQ\n  inspect\n  return map") =>
-			validateFork({ path, occam, profession: "You are an auditor.", n: 2, budget: { read: 2, bash: 2 } });
+	test("ST-FORK-3 & ST-FORK-4: reviewer 全局单槽互斥、Golden workflow 拓扑准入与出生回执精确计价（无时间预算）", () => {
+		const mk = (path, occam = "SEQ\n  inspect\n  return map", invariant = "preserve all design invariants") =>
+			validateFork({ path, occam, invariant, profession: "You are an auditor.", n: 2, budget: { read: 2, bash: 2 } });
 
 		// 1. inspector cannot fork manager (ROLE_ESCALATION), while Root `/` can fork `/inspector.a/manager.a`
 		const esc = decideRegister({
@@ -161,12 +165,14 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 			childSpawnPort: () => (spec) => spawned.push(spec),
 		});
 		const multilineOccam = "SEQ\n  PAR\n    read a.mjs\n    read b.mjs\n  return findings";
+		const multilineInvariant = "never skip caller edges\nempty operand stack must stay []";
 		const okFork = handleForkCall(stationFor(1_000_000), {
 			id: "c1",
 			arguments: {
 				forks: [{
 					path: "inspector.alpha",
 					occam: multilineOccam,
+					invariant: multilineInvariant,
 					profession: "You are a precise auditor.",
 					n: 2,
 					budget: { read: 2 },
@@ -180,7 +186,16 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 		expect(lines[0].startsWith("You are now in the scope /inspector.alpha,")).toBe(true);
 		expect(lines[1]).toBe("You are a precise auditor.");
 		expect(sent).toContain(`Process (occam):\n${multilineOccam}`);
+		expect(sent).toContain(`Invariants:\n${multilineInvariant}`);
 		expect(sent).not.toContain("State machine:");
+		expect(spawned[0].time).toBeUndefined();
+		expect(ledger.forks[ledger.order[0]].timeBudgetMs).toBeUndefined();
+		expect(forkRemaining({
+			budget: { read: 2 },
+			remaining: { read: 1.5 },
+			timeBudgetMs: 60_000,
+			deadlineAt: 1,
+		})).toEqual({ read: "1.5/2" });
 
 		const tight = handleForkCall(
 			{ ...stationFor(sent.length), forkLedgerPort: () => createBracketLedger() },
@@ -190,6 +205,7 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 					forks: [{
 						path: "inspector.alpha",
 						occam: multilineOccam,
+						invariant: multilineInvariant,
 						profession: "You are a precise auditor.",
 						n: 2,
 						budget: { read: 2 },
@@ -221,7 +237,10 @@ describe("src/station/domain/handoff — 返回誓词、错误优先级与 R-13 
 			}),
 			{ numRuns: 400 },
 		);
+		expect(RETURN_OATH_VALUE).toBe("seal");
 		expect(parseReturnOath({ [RETURN_OATH_KEY]: RETURN_OATH_VALUE }).ok).toBe(true);
+		expect(parseReturnOath({ [RETURN_OATH_KEY]: "seal" }).ok).toBe(true);
+		expect(parseReturnOath({ [RETURN_OATH_KEY]: "a_ferocious_audacious_master_would_change_nothing" }).ok).toBe(false);
 		expect(parseReturnOath({ [RETURN_OATH_KEY]: RETURN_OATH_CONTINUE }).ok).toBe(true);
 		expect(parseReturnOath({ [RETURN_OATH_KEY]: RETURN_OATH_BREAK }).ok).toBe(true);
 		expect(parseReturnOath({}).ok).toBe(false);

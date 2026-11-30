@@ -34,6 +34,11 @@ import {
 	zeroUsage,
 } from "../../host-omp/src/host/usage.mjs";
 import {
+	disableToolCallLoopGuard,
+	installLoopGuardSetting,
+} from "../../host-omp/src/host/capture.mjs";
+import { handleGoalInput } from "../../host-omp/src/host/tickets/goal.mjs";
+import {
 	createWriteQueue,
 	extractInputPaths,
 	normalizeTargetPath,
@@ -464,5 +469,91 @@ describe("host-omp/activity & message-identity (HO-A-1..7, HO-C-11, R-03)", () =
 			}),
 			{ numRuns: 300 },
 		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 6.5 Host loop-guard override & non-blocking /herd-goal input (items #1 & #7)
+// ---------------------------------------------------------------------------
+describe("host-omp/capture & goal input — 禁用宿主流守卫与 input 不阻塞", () => {
+	test("disableToolCallLoopGuard 通过运行时 writeValue override 关闭 model.toolCallLoopGuard.enabled", () => {
+		const writes = [];
+		const settings = {
+			rawValue: () => true,
+			writeValue(descriptor, value, layer) {
+				writes.push({ id: descriptor.id, segments: descriptor.segments, value, layer });
+			},
+		};
+		expect(disableToolCallLoopGuard({ session: { settings } })).toBe(true);
+		expect(writes).toEqual([
+			{
+				id: "model.toolCallLoopGuard.enabled",
+				segments: ["model", "toolCallLoopGuard", "enabled"],
+				value: false,
+				layer: "override",
+			},
+		]);
+		expect(disableToolCallLoopGuard({})).toBe(false);
+
+		const calls = [];
+		const restore = installLoopGuardSetting({
+			override(target, value) {
+				calls.push({ target, value });
+			},
+		});
+		try {
+			expect(disableToolCallLoopGuard({ session: { settings } })).toBe(true);
+			expect(calls).toEqual([{ target: settings, value: false }]);
+		} finally {
+			restore();
+		}
+	});
+
+	test("handleGoalInput 在非 TUI 模式改写提示词交回宿主，且 command 路径仅等待 onPromptAdmitted", async () => {
+		const commands = [];
+		const created = [];
+		const neverEndingTurn = new Promise(() => {});
+		let admittedArgs = null;
+		const session = {
+			isStreaming: false,
+			goalRuntime: {
+				getState: () => ({ goal: null }),
+				createGoal: async ({ objective }) => {
+					created.push(objective);
+				},
+			},
+			setGoalModeState() {},
+			prompt(text, opts) {
+				admittedArgs = { text, opts };
+				opts?.onPromptAdmitted?.();
+				return neverEndingTurn;
+			},
+		};
+		const station = {
+			portTable: { herd: "on" },
+			nextGoalEpoch: () => 1,
+			commitGoalSession: () => ({ committed: true }),
+			onGoalCommand: async (text, _ctx, options) => {
+				commands.push({ text, options });
+				return { ok: true, kind: "goal", text };
+			},
+		};
+
+		// RPC / non-TUI input: rewrites to plain text instead of calling session.prompt inside input
+		const rewritten = await handleGoalInput(
+			{ type: "input", text: "/herd-goal fix bugs", source: "rpc" },
+			{ session },
+			station,
+			{},
+		);
+		expect(rewritten).toEqual({ text: "fix bugs" });
+		expect(commands).toEqual([{ text: "fix bugs", options: { skipPrompt: true } }]);
+
+		// Streaming or slash-command path calling deliverFirstTurn via goalSessionTicket must settle on admission
+		const { goalSessionTicket } = await import("../../host-omp/src/host/tickets/goal.mjs");
+		const ticketRes = await goalSessionTicket({}, { session }, { kind: "goal", text: "fix bugs", epoch: 1 }, station);
+		expect(ticketRes.ok).toBe(true);
+		expect(created).toEqual(["fix bugs"]);
+		expect(admittedArgs.text).toBe("fix bugs");
 	});
 });

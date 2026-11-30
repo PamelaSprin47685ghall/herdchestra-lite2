@@ -340,7 +340,7 @@ export function renderCapabilitiesDts(toolSpecs = []) {
 		`\t"scope_join"(args?: ScopeJoinArgs): Promise<ScopeJoinResult>;`,
 		`\t"scope_return"(args: ScopeReturnArgs): Promise<never>;`,
     		`\t"scope_abandon"(args: ScopeAbandonArgs): Promise<ScopeAbandonResult>;`,
-    		`\t"scope_broadcast"(args: ScopeBroadcastArgs): Promise<ScopeBroadcastResult>;`,
+    		`\t"scope_broadcast"(args: ScopeBroadcastArgs | string): Promise<ScopeBroadcastResult>;`,
   		`\t"goal"(args: GoalArgs): Promise<unknown>;`,
   	];
 

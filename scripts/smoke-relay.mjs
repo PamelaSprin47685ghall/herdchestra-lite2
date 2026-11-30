@@ -201,6 +201,7 @@ await check("scope_fork refuses without a child spawner", async () => {
 					{
 						path: "inspector.probe",
 						occam: "SEQ\n  read src/probe.mjs\n  return findings",
+						invariant: "read-only probe; report exact path and line numbers",
 						profession: "You are a probe engineer.",
 						n: 1,
 						budget: { read: 1 },
@@ -222,7 +223,7 @@ await check("scope_join refuses an idle root", async () => {
 });
 
   await check("scope_return refuses non-matching oath values strictly", async () => {
-	for (const oath of [false, "unfinished", "a_ferocious", undefined]) {
+	for (const oath of [false, "unfinished", "a_ferocious", "a_ferocious_audacious_master_would_change_nothing", undefined]) {
 		const out = await callJs("await api.scope_return(inputs.args)", {
 			args: { dafny: "trying an invalid oath", [RETURN_OATH_KEY]: oath },
 		});

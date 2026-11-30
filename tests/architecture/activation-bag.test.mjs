@@ -136,6 +136,7 @@ test("the child's identity spends the child's budget, never the root's", () => {
 			ownerId: "root",
 			levelKey: "root|0|0",
 			occam: "child work",
+			invariant: "child budget stays isolated",
 			depth: 0,
 			budget: { read: 2 },
 		}).ok,

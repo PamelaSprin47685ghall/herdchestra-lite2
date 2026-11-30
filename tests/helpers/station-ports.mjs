@@ -49,7 +49,6 @@ export const testHostBag = {
 
 const ENV_NAME = {
 	herd: "HERD_HERD",
-	clock: "HERD_CLOCK",
 };
 
 function implementationsComplete(implementations) {
@@ -85,7 +84,6 @@ function builtFor(names, env = {}) {
 export function bindStationPorts(state, env = {}) {
 	const implementations = builtFor(null, env).implementations;
 	return Object.freeze({
-		clock: implementations.clock,
 		herd: implementations.herd.bindState(state),
 	});
 }

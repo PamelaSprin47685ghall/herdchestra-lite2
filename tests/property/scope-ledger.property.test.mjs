@@ -1,11 +1,10 @@
-// Property-based tests for src/scope ledger, codec, delta, accounting, clock,
-// turn-stats, panhandle, return-nudge, usage-ledger memo, and bracket FSM (审计.md §3 & §9).
+// Property-based tests for src/scope ledger, codec, delta, accounting,
+// panhandle, return-nudge, usage-ledger memo, and bracket FSM (审计.md §3 & §9).
 
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { truncateForHostBoundary } from "../../src/scope/accounting.mjs";
-import { deadlineInfo, pauseClock, resumeClock } from "../../src/scope/clock.mjs";
 import { contextMidpoint, contextNudgeArmed } from "../../src/scope/context-nudge.mjs";
 import {
 	abandon,
@@ -43,21 +42,6 @@ import {
 	mapOfArraysOps,
 } from "../../src/scope/state-delta.mjs";
 import {
-	abandonRequest,
-	beginRequest,
-	clampSampleMs,
-	createTurnClock,
-	deriveTimeBudgetSeconds,
-	emptyTotals,
-	finishRequest,
-	MAX_SAMPLE_MS,
-	MIN_SAMPLE_MS,
-	modelSamples,
-	recordTurnSample,
-	SAMPLE_LIMIT,
-	sumTurns,
-} from "../../src/scope/turn-stats.mjs";
-import {
 	beatShares,
 	internalScheme,
 	isFreeCall,
@@ -75,6 +59,7 @@ function regSpec(overrides = {}) {
 		depth: 1,
 		path: "/editor.worker",
 		occam: "SEQ\n  S0\n  S1",
+		invariant: "edge cases and contracts stay intact",
 		profession: "tester",
 		budget: { read: 5 },
 		...overrides,
@@ -365,162 +350,39 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 });
 
 // ---------------------------------------------------------------------------
-// 3.2 Clock, Turn Stats, Panhandle, Return Nudge, Restore (LD-13 .. LD-19)
+// 3.2 Panhandle, Return Nudge, Restore (LD-16 .. LD-19)
 // ---------------------------------------------------------------------------
-describe("src/scope — 时钟、回合统计、乞讨预算与恢复校验 (LD-13..LD-19)", () => {
-	test("LD-13: clock pause/resume 守恒 (deadline - pausedMs === start + budget) 且回拨钳 0", () => {
-		fc.assert(
-			fc.property(
-				fc.integer({ min: 10_000, max: 100_000 }),
-				fc.integer({ min: 5_000, max: 60_000 }),
-				fc.array(
-					fc.record({
-						op: fc.constantFrom("pause", "resume"),
-						dt: fc.integer({ min: -500, max: 5_000 }),
-					}),
-					{ maxLength: 20 },
-				),
-				(startAt, budgetMs, ops) => {
-					const record = {
-						startedAt: startAt,
-						timeBudgetMs: budgetMs,
-						deadlineAt: startAt + budgetMs,
-						pausedAt: null,
-						pausedMs: 0,
-						overtimeAt: null,
-					};
-					let now = startAt;
-					for (const step of ops) {
-						now = Math.max(0, now + step.dt);
-						if (step.op === "pause") {
-							const wasPaused = record.pausedAt !== null;
-							const prevPausedAt = record.pausedAt;
-							pauseClock(record, now);
-							if (wasPaused) expect(record.pausedAt).toBe(prevPausedAt);
-						} else {
-							const prevPausedMs = record.pausedMs;
-							resumeClock(record, now);
-							expect(record.pausedMs).toBeGreaterThanOrEqual(prevPausedMs);
-						}
-						if (record.pausedAt === null) {
-							expect(record.deadlineAt - record.pausedMs).toBe(startAt + budgetMs);
-						} else {
-							const d1 = deadlineInfo(record, now);
-							const d2 = deadlineInfo(record, now + 50_000);
-							expect(d1.leftMs).toBe(d2.leftMs);
-						}
-					}
-				},
-			),
-			{ numRuns: 400 },
-		);
-	});
-
-	test("LD-15: clampSampleMs 钳制 [1000, 120000]，recordTurnSample 窗口 <= 20 且按 modelKey 隔离", () => {
-		fc.assert(
-			fc.property(
-				fc.oneof(
-					fc.integer({ min: -5000, max: 300_000 }),
-					fc.constantFrom(NaN, Infinity, -Infinity, null, undefined),
-				),
-				(v) => {
-					const c = clampSampleMs(v);
-					if (typeof v !== "number" || !Number.isFinite(v) || v < MIN_SAMPLE_MS) {
-						expect(c).toBeNull();
-					} else {
-						expect(c).toBeGreaterThanOrEqual(MIN_SAMPLE_MS);
-						expect(c).toBeLessThanOrEqual(MAX_SAMPLE_MS);
-					}
-				},
-			),
-			{ numRuns: 300 },
-		);
-
-		fc.assert(
-			fc.property(
-				fc.array(fc.integer({ min: MIN_SAMPLE_MS, max: MAX_SAMPLE_MS }), { minLength: 1, maxLength: 35 }),
-				fc.array(fc.integer({ min: MIN_SAMPLE_MS, max: MAX_SAMPLE_MS }), { minLength: 1, maxLength: 10 }),
-				(samplesA, samplesB) => {
-					const ledger = createBracketLedger();
-					for (const s of samplesA) recordTurnSample(ledger, "model/a", s);
-					for (const s of samplesB) recordTurnSample(ledger, "model/b", s);
-					const gotA = modelSamples(ledger, "model/a");
-					const gotB = modelSamples(ledger, "model/b");
-					expect(gotA.length).toBeLessThanOrEqual(SAMPLE_LIMIT);
-					expect(gotA).toEqual(samplesA.slice(-SAMPLE_LIMIT));
-					expect(gotB).toEqual(samplesB.slice(-SAMPLE_LIMIT));
-				},
-			),
-			{ numRuns: 200 },
-		);
-
-		fc.assert(
-			fc.property(
-				fc.integer({ min: 1000, max: 100_000 }),
-				fc.integer({ min: MIN_SAMPLE_MS, max: 30_000 }),
-				(t0, dt) => {
-					const clock = createTurnClock();
-					const totals = emptyTotals();
-					expect(finishRequest(clock, totals, t0)).toBeNull();
-					expect(totals.turns).toBe(0);
-
-					beginRequest(clock, t0);
-					expect(finishRequest(clock, totals, t0 - 1)).toBeNull();
-					const delta = finishRequest(clock, totals, t0 + dt);
-					expect(delta).toBe(dt);
-					expect(totals.turns).toBe(1);
-					expect(totals.turnMs).toBe(dt);
-
-					beginRequest(clock, t0 + dt + 100);
-					abandonRequest(clock);
-					expect(totals.turns).toBe(1);
-				},
-			),
-			{ numRuns: 200 },
-		);
-
-		fc.assert(
-			fc.property(arbBudgetMap, fc.integer({ min: 1000, max: 120_000 }), (budget, avgMs) => {
-				expect(sumTurns(budget)).toBeGreaterThanOrEqual(0);
-				expect(deriveTimeBudgetSeconds(budget, avgMs)).toBeGreaterThanOrEqual(1);
-			}),
-			{ numRuns: 200 },
-		);
-	});
-
-	test("LD-16: grantBudget 验证-提交原子性，非法输入零变异，seconds > 0 清除 overtimeAt", () => {
+describe("src/scope — 乞讨预算、回合轻推与恢复校验 (LD-16..LD-19)", () => {
+	test("LD-16: grantBudget 验证-提交原子性，非法输入零变异，仅支持回合预算", () => {
 		fc.assert(
 			fc.property(
 				fc.integer({ min: 1, max: 10 }),
-				fc.integer({ min: 1, max: 60 }),
-				(addRead, addSec) => {
+				(addRead) => {
 					const ledger = createBracketLedger();
 					registerFork(
 						ledger,
 						regSpec({
 							budget: { read: 2 },
-							deadlineAt: 50_000,
-							timeBudgetMs: 10_000,
 						}),
 					);
 					const rec = forkOf(ledger, "f1");
-					rec.deadlineAt = 50_000;
-					rec.overtimeAt = 99_999;
 					const beforeBad = structuredClone(rec);
 
-					// Free tool grant must fail atomically with zero mutation
+					// Free tool grant and seconds-only grant must fail atomically with zero mutation
 					const bad = grantBudget(rec, { tools: { scope_fork: 5 } });
 					expect(bad.ok).toBe(false);
 					expect(rec).toEqual(beforeBad);
 
-					// Valid grant updates budget, remaining, deadlineAt, and clears overtimeAt
-					const oldDeadline = rec.deadlineAt;
-					const ok = grantBudget(rec, { tools: { read: addRead }, seconds: addSec });
+					const badTime = grantBudget(rec, { seconds: 60 });
+					expect(badTime.ok).toBe(false);
+					expect(badTime.code).toBe("GRANT_EMPTY");
+					expect(rec).toEqual(beforeBad);
+
+					// Valid grant updates budget and remaining turn counts
+					const ok = grantBudget(rec, { tools: { read: addRead } });
 					expect(ok.ok).toBe(true);
 					expect(rec.budget.read).toBe(2 + addRead);
 					expect(rec.remaining.read).toBe(2 + addRead);
-					expect(rec.deadlineAt).toBe(oldDeadline + addSec * 1000);
-					expect(rec.overtimeAt).toBeNull();
 				},
 			),
 			{ numRuns: 200 },
@@ -587,22 +449,27 @@ describe("src/scope — 时钟、回合统计、乞讨预算与恢复校验 (LD-
 		const snap = serializeLedger(l);
 		expect(snap.version).toBe(4);
 		expect(snap.forks.f1.occam).toBe("SEQ\n  S0\n  S1");
+		expect(snap.forks.f1.invariant).toBe("edge cases and contracts stay intact");
 		const restored = restoreLedgerChecked(snap);
 		expect(restored.ok).toBe(true);
 		expect(restored.ledger.forks.f1.status).toBe(READY);
 		expect(restored.ledger.forks.f1.outcome).toBe("failed");
 		expect(() => assertPairing(restored.ledger)).not.toThrow();
 
-		// Clean-break v4 refusals: v3 snapshots, legacy fsm-only records, and retired devops role
+		// Clean-break v4 refusals: v3 snapshots, legacy fsm-only records, missing invariant, and retired devops role
 		expect(restoreLedgerChecked({ ...snap, version: 3 }).ok).toBe(false);
 		const legacyFsmSnap = structuredClone(snap);
 		delete legacyFsmSnap.forks.f1.occam;
 		legacyFsmSnap.forks.f1.fsm = "legacy";
 		expect(restoreLedgerChecked(legacyFsmSnap).ok).toBe(false);
+		const missingInvSnap = structuredClone(snap);
+		delete missingInvSnap.forks.f1.invariant;
+		expect(restoreLedgerChecked(missingInvSnap).ok).toBe(false);
 		const legacyRoleSnap = structuredClone(snap);
 		legacyRoleSnap.forks.f1.role = "devops";
 		expect(restoreLedgerChecked(legacyRoleSnap).ok).toBe(false);
 		expect(registerFork(createBracketLedger(), { forkId: "bad", ownerId: "root", depth: 0, fsm: "old" }).code).toBe("INVALID_OCCAM");
+		expect(registerFork(createBracketLedger(), { forkId: "bad", ownerId: "root", depth: 0, occam: "SEQ\n  S0" }).code).toBe("INVALID_INVARIANT");
 	});
 });
 

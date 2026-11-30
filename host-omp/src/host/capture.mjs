@@ -331,14 +331,30 @@ export function installLoopGuardSetting(setting) {
 	};
 }
 
+const TOOL_CALL_LOOP_GUARD_SETTING = Object.freeze({
+	id: "model.toolCallLoopGuard.enabled",
+	segments: Object.freeze(["model", "toolCallLoopGuard", "enabled"]),
+	definition: Object.freeze({
+		id: "model.toolCallLoopGuard.enabled",
+		type: "boolean",
+		default: true,
+		pathScoped: false,
+	}),
+	type: "boolean",
+	default: true,
+	assertWritable() {},
+	get(settings) {
+		const raw = typeof settings?.rawValue === "function" ? settings.rawValue(this) : undefined;
+		return typeof raw === "boolean" ? raw : true;
+	},
+});
+
 /**
  * Disable the host's cross-turn tool-call loop guard (`tool-call-loop-redirect`)
  * via an in-memory runtime override on the active session settings so the `js`
  * primary-tool / repeated-`scope_join` pattern never triggers false redirects.
  */
 export function disableToolCallLoopGuard(context) {
-	const setting = state().loopGuardSetting;
-	if (!setting || typeof setting.override !== "function") return false;
 	const session = sessionFor(context) ?? read(context, "session");
 	const settings =
 		read(read(session, "extensionRunner"), "sessionSettings") ??
@@ -346,8 +362,13 @@ export function disableToolCallLoopGuard(context) {
 		read(context, "settings") ??
 		null;
 	if (!settings || typeof settings.writeValue !== "function") return false;
+	const setting = state().loopGuardSetting;
 	try {
-		setting.override(settings, false);
+		if (setting && typeof setting.override === "function") {
+			setting.override(settings, false);
+			return true;
+		}
+		settings.writeValue(TOOL_CALL_LOOP_GUARD_SETTING, false, "override");
 		return true;
 	} catch {
 		return false;

@@ -82,9 +82,6 @@ describe("B5 — buildPorts carries the session port objects", () => {
 	test("herd is the one state-bound implementation, built once", () => {
 		const built = buildPorts({ HERD_HERD: "off" });
 		expect(built.ok).toBe(true);
-		// `clock` is stateless, so it is the object itself; `herd` reads and
-		// writes the station's state, so it is a binder.
-		expect(typeof built.implementations.clock).toBe("object");
 		expect(typeof built.implementations.herd?.bindState).toBe("function");
 
 		const herd = built.implementations.herd.bindState({ relay: { goal: false } });
@@ -184,7 +181,7 @@ describe("B3 — missing tickets refuse before a station exists", () => {
 		}
 		expect(error).toBeInstanceOf(Error);
 		expect(error.code).toBe("MISSING_PORTS");
-		expect(error.missing).toContain("clock");
+		expect(error.missing).toContain("herd");
 	});
 
 	test("the silent no-op default is gone", () => {

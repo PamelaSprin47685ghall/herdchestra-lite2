@@ -7,7 +7,6 @@ import {
 	captureDiagnosis,
 	installRunnerCapture,
 	installBuiltinSlashExecutor,
-	installLoopGuardSetting,
 } from "../host/capture.mjs";
 
 export async function installCapture(pi, builtinExecutor) {
@@ -26,13 +25,6 @@ export async function installCapture(pi, builtinExecutor) {
 		if (host?.AgentSession) installRunnerCapture(host.AgentSession);
 	} catch {
 		// Optional. Scope enforcement uses only the public session manager.
-	}
-	try {
-		const registry = await import("@oh-my-pi/pi-coding-agent/config/registry");
-		const setting = registry?.lookup?.("model.toolCallLoopGuard.enabled");
-		if (setting) installLoopGuardSetting(setting);
-	} catch {
-		// Standalone test environments have no omp config registry.
 	}
 	return captureDiagnosis();
 }

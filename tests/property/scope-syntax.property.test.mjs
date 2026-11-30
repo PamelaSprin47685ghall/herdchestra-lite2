@@ -876,7 +876,6 @@ describe("src/scope/activity — 活动计数守恒与成环终止 (SC-ACT-1)", 
 				fc.array(
 					fc.record({
 						status: fc.constantFrom("running", "ready", "joined", "failed"),
-						paused: fc.boolean(),
 						ownerIdx: fc.integer({ min: -1, max: 4 }),
 					}),
 					{ maxLength: 8 },
@@ -888,7 +887,6 @@ describe("src/scope/activity — 活动计数守恒与成环终止 (SC-ACT-1)", 
 						path: `/inspector.n${i}`,
 						status: s.status,
 						ownerId: s.ownerIdx >= 0 && s.ownerIdx < specs.length ? `f${s.ownerIdx}` : null,
-						clock: s.paused ? { pausedAt: 1000, deadlineAt: 9000 } : null,
 					}));
 					const ledger = makeLedgerSnapshot(records);
 					const line = scopeActivity(ledger, records[0]?.forkId ?? null, rootBusy);

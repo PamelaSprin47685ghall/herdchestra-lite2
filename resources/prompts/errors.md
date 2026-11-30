@@ -38,6 +38,10 @@ This scope is Root (`/`), not a forked subscope, so that lifecycle call has noth
 
 Give the new scope a non-empty `occam` plan.
 
+## invalid-invariant
+
+Give the new scope a non-empty `invariant` field stating all tricky edge cases, hard constraints, and design invariants.
+
 ## invalid-budget
 
 `budget` maps tool names to non-negative integer turns. Free tools need no entry; neither does a `read` or `write` of a built-in protocol URI, which spends no turn at any level.
@@ -66,6 +70,10 @@ No bracket ledger is attached; fork/join is unavailable in this session. Continu
 
 A new scope needs a non-empty `occam` plan.
 
+## missing-invariant
+
+A new scope needs a non-empty `invariant` field listing tricky edge cases, hard constraints, and design invariants.
+
 ## missing-dafny
 
 A return needs non-empty `dafny`. Carry forward the evidence and unresolved work that the next context or the caller would otherwise lose.
@@ -90,7 +98,7 @@ The record stays ready; use a model with a larger window or shorten the record, 
 
 ## invalid-return-oath
 
-Pass `signed_sealed_hands_off_nothing_left_on_the_table` as one of three values: `continue` to rewind and continue, `break` to leave early (a subscope publishes with a candid shortfall report; root rewinds under a dissatisfaction notice and cannot end its work), or `a_ferocious_audacious_master_would_change_nothing` to seal. A missing or other value is refused.
+Pass `signed_sealed_hands_off_nothing_left_on_the_table` as one of three values: `seal` to seal (take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing), `continue` to rewind and continue, or `break` to leave early (a subscope publishes with a candid shortfall report; root rewinds under a dissatisfaction notice and cannot end its work). A missing or other value is refused.
 
 ## mixed-return
 

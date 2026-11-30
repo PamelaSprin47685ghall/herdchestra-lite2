@@ -37,7 +37,6 @@ function makeJoinHarness({
 	const ledger = createBracketLedger();
 	const toolCallLedger = createToolCallLedger();
 	let rootWaits = 0;
-	let clockPaused = 0;
 	let turnFirstFrame = undefined;
 
 	const station = {
@@ -56,12 +55,6 @@ function makeJoinHarness({
 		persist: () => true,
 		noteRootWait: (delta) => {
 			rootWaits += delta;
-		},
-		pauseBranchClock: () => {
-			clockPaused += 1;
-		},
-		resumeBranchClock: () => {
-			clockPaused -= 1;
 		},
 		armTurn: () => {
 			turnFirstFrame = null;
@@ -102,6 +95,7 @@ function makeJoinHarness({
 			path,
 			role,
 			occam: "SEQ\n  work",
+			invariant: "keep scope invariants",
 			profession: "You are a worker.",
 			budget: { read: 2 },
 		});
@@ -115,9 +109,6 @@ function makeJoinHarness({
 		addFork,
 		get rootWaits() {
 			return rootWaits;
-		},
-		get clockPaused() {
-			return clockPaused;
 		},
 	};
 }
@@ -240,7 +231,6 @@ describe("user steer short-circuit on scope_join (no late-steer race)", () => {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(parked).toBe(true);
 		expect(h.rootWaits).toBe(1);
-		expect(h.clockPaused).toBe(1);
 
 		ac.abort(TOOL_INTERRUPT_ABORT_REASON);
 		Promise.resolve().then(() => {
@@ -249,10 +239,9 @@ describe("user steer short-circuit on scope_join (no late-steer race)", () => {
 
 		const res = await run;
 		// By the time jsTicket returns to the host loop, the steer MUST already
-		// be queued and rootWaits/clockPaused MUST be restored.
+		// be queued and rootWaits MUST be restored.
 		expect(steeringQueue.length).toBe(1);
 		expect(h.rootWaits).toBe(0);
-		expect(h.clockPaused).toBe(0);
 		expect(res.isError).not.toBe(true);
 		expect(res.details.code).toBe("JOIN_SHORT_CIRCUITED");
 		expect(res.details.shortCircuited).toBe(true);
@@ -321,7 +310,6 @@ describe("reviewer-only non-blocking scope_join (JOIN_REVIEWER_ASYNC)", () => {
 		expect(res.content[0].text).toContain("lack of craftsmanship");
 		// Never entered the parked wait path.
 		expect(h.rootWaits).toBe(0);
-		expect(h.clockPaused).toBe(0);
 	});
 
 	test("api.scope_join inside js receives a ScopeJoinResult object on JOIN_REVIEWER_ASYNC", async () => {
@@ -425,7 +413,6 @@ describe("reviewer-only non-blocking scope_join (JOIN_REVIEWER_ASYNC)", () => {
 		expect(res.details.code).toBe("JOIN_REVIEWER_ASYNC");
 		expect(res.details.reviewerOnly).toBe(true);
 		expect(h.rootWaits).toBe(0);
-		expect(h.clockPaused).toBe(0);
 	});
 
 	for (const craftsmanship of [false, true]) {

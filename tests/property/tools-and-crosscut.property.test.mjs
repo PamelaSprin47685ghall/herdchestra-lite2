@@ -140,6 +140,7 @@ describe("src/tools/join-wait — 并发等待与唤醒 (JW-1..4, ST-JOIN-4)", (
 						depth: 1,
 						path: `/inspector.n${i}`,
 						occam: "SEQ\n  S0",
+						invariant: "preserve wait invariants",
 						profession: "t",
 						budget: { read: 2 },
 					});
@@ -172,6 +173,7 @@ describe("src/tools/join-wait — 并发等待与唤醒 (JW-1..4, ST-JOIN-4)", (
 							depth: 1,
 							path: `/inspector.n${i}`,
 							occam: "SEQ\n  S0",
+							invariant: "preserve wait invariants",
 							profession: "t",
 							budget: { read: 2 },
 						});
@@ -321,6 +323,7 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 			depth: 0,
 			path: "/inspector.a",
 			occam: "SEQ\n  read src/a.mjs\n  return map",
+			invariant: "seal leaf safely",
 			profession: "You are an inspector.",
 			budget: { read: 2 },
 		});
@@ -396,6 +399,7 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 			depth: 0,
 			path: "/inspector.tools",
 			occam: "SEQ\n  read src/a.mjs\n  return map",
+			invariant: "tool-only scopes must still finish",
 			profession: "You are an inspector.",
 			budget: { read: 2 },
 		});
@@ -457,12 +461,18 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		expect(forkDoc["fork.occam"]).toContain("SEQ");
 		expect(forkDoc["fork.occam"]).toContain("PAR");
 		expect(forkDoc["fork.occam"]).toContain("ALT");
+		expect(forkDoc["fork.invariant"]).toContain("edge case");
+		expect(forkDoc["fork.time"]).toBeUndefined();
 		expect(forkDoc["fork.fsm"]).toBeUndefined();
 		expect(Object.values(forkDoc).join("\n")).not.toMatch(/\bdevops\b/i);
+		expect(Object.values(forkDoc).join("\n")).not.toContain("OVERTIME");
 
 		const errDoc = loadDoc("errors");
 		expect(errDoc["invalid-occam"]).toContain("occam");
 		expect(errDoc["missing-occam"]).toContain("occam");
+		expect(errDoc["invalid-invariant"]).toContain("invariant");
+		expect(errDoc["missing-invariant"]).toContain("invariant");
+		expect(errDoc["invalid-return-oath"]).toContain("`seal`");
 		expect(errDoc["reviewer-already-running"]).toContain("reviewer");
 		expect(errDoc["invalid-fsm"]).toBeUndefined();
 		expect(errDoc["missing-fsm"]).toBeUndefined();
@@ -471,13 +481,17 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		const dts = renderCapabilitiesDts([]);
 		expect(dts).toContain('type ScopeRole = "manager" | "reviewer" | "editor" | "inspector";');
 		expect(dts).toContain("occam: string;");
+		expect(dts).toContain("invariant: string;");
+		expect(dts).toContain('"seal"');
+		expect(dts).not.toContain("a_ferocious_audacious_master_would_change_nothing");
+		expect(dts).not.toContain("OVERTIME");
 		expect(dts).not.toMatch(/\bfsm\b/);
 		expect(dts).not.toMatch(/\bdevops\b/);
 
 		const [jsTool] = createTools({ stationFor: () => null, tickets: {} });
-		expect(jsTool.description).toContain("`scope_fork` (`occam`)");
+		expect(jsTool.description).toContain("`scope_fork` (`occam`, `invariant`)");
 		expect(jsTool.description).not.toMatch(/\bfsm\b/);
-		expect(jsTool.parameters.properties.inputs.description).toContain("`scope_fork` `occam`");
+		expect(jsTool.parameters.properties.inputs.description).toContain("`scope_fork` `occam`/`invariant`");
 		expect(jsTool.parameters.properties.code.description).not.toMatch(/\bfsm\b/);
 
 		expect(persistentOperatingSkill.trim().split(/\s+/).length).toBeLessThanOrEqual(1300);
@@ -487,10 +501,15 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		expect(defaultPrompt).toContain("/inspector.A/manager.A");
 		expect(defaultPrompt).toContain("/inspector.A/reviewer.A");
 		expect(defaultPrompt).toContain("### External repository boundary");
+		expect(defaultPrompt).toContain("### Developer discipline: DRY, KISS, and elegant");
+		expect(defaultPrompt).toContain("### Reviewer rigor: ferocious and audacious");
+		expect(defaultPrompt).toContain("### Never echo or rubber-stamp");
 		expect(defaultPrompt).toContain("Fei Xiaotong");
 		expect(defaultPrompt).toContain("Annie Dillard");
 		expect(defaultPrompt).not.toContain("Obey AGENTS.md as much as possible");
 		expect(defaultPrompt).not.toContain("Land concrete changes early");
+		expect(defaultPrompt).not.toContain("OVERTIME");
+		expect(defaultPrompt).not.toContain("a_ferocious_audacious_master_would_change_nothing");
 		expect(defaultPrompt).not.toMatch(/\bdevops\b/i);
 	});
 

@@ -20,11 +20,11 @@ Ready to answer the user.
 
 ## receipt.return-required
 
-Call `scope_return` before stopping. The oath field is required: pass `continue` to rewind and continue, `break` to leave early with a candid shortfall report (at root it rewinds under a dissatisfaction notice instead), or the seal value if nothing is left to change.
+Call `scope_return` before stopping. The oath field is required: pass `continue` to rewind and continue, `break` to leave early with a candid shortfall report (at root it rewinds under a dissatisfaction notice instead), or `seal` ONLY when nothing remains worth changing.
 
 ## root.return-nudge
 
-Call `scope_return` with fresh `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, the seal value only if nothing is left to change.
+Call `scope_return` with fresh `dafny` and the required oath: `continue` to rewind and continue, `break` to rewind under a dissatisfaction notice, `seal` only if nothing is left to change.
 
 ## mode.abandoned
 
@@ -43,6 +43,8 @@ Nothing remains worth changing. No tool is bound; answer the user.
 {{marker}} role {{role}}, depth {{depth}}, upscope {{upscopePath}}, caller {{callerPath}}.
 Process (occam):
 {{occam}}
+Invariants:
+{{invariant}}
 Turns left: {{remaining}}. Targets: {{targets}}.
 
 ## fork.subscope-cross-caller
@@ -51,11 +53,11 @@ Your context was inherited from {{upscopePath}}, but your `scope_return` deliver
 
 ## fork.subscope-return
 
-Use `scope_return` to submit your record. The oath field is required: `continue` rewinds without submitting it; `break` publishes it to {{callerPath}} with your shortfall confession; the seal value publishes it to {{callerPath}} as a full-standard delivery.
+Use `scope_return` to submit your record. The oath field is required: `continue` rewinds without submitting it; `break` publishes it to {{callerPath}} with your shortfall confession; `seal` publishes it to {{callerPath}} as a full-standard delivery.
 
 ## fork.subscope-return-nudge
 
-Your record is still unpublished. Call `scope_return` with the seal value to hand it to your caller, with `break` to hand it over early with a candid shortfall report, or with `continue` to rewind and continue.
+Your record is still unpublished. Call `scope_return` with `seal` to hand it to your caller, with `break` to hand it over early with a candid shortfall report, or with `continue` to rewind and continue.
 
 ## fork.subscope-probe
 

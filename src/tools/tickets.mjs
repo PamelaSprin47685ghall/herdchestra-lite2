@@ -30,6 +30,9 @@ export async function broadcastTicket(station, toolCallId, params, ctx, _signal 
 	const processed = processedOf(station);
 	const cached = processed?.handledFor(toolCallId);
 	if (cached) return cached;
+	if (typeof station?.peekProjection === "function" && !station.peekProjection(ctx).tools.includes("scope_broadcast")) {
+		return errorResult("TOOL_UNAVAILABLE", "scope_broadcast is not available in this mode.");
+	}
 	if (station.isTurnTerminated?.()) return errorResult("TURN_TERMINATED", "Turn already terminated by scope_return.");
 	const assumption = typeof params === "string" ? params : params?.assumption;
 	if (typeof assumption !== "string" || assumption.trim() === "") {

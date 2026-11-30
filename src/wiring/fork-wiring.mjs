@@ -178,11 +178,11 @@ function activateMailbox(box, session, send, report) {
 	}
 }
 
-async function broadcastToLedger(wiring, ledger, sender, text) {
+function broadcastToLedger(wiring, ledger, sender, text) {
 	const map = mailboxMap(wiring, ledger);
 	const targets = [];
 	const root = map.get("/");
-	if (root && !root.closed) targets.push(["/", root]);
+	targets.push(["/", root]);
 	for (const id of ledger.order ?? []) {
 		const record = ledger.forks?.[id];
 		if (record?.status !== "running") continue;
@@ -190,13 +190,18 @@ async function broadcastToLedger(wiring, ledger, sender, text) {
 	}
 	targets.sort((a, b) => Number(a[0] === sender) - Number(b[0] === sender));
 	const result = { delivered: [], queued: [], failed: [] };
-	await Promise.all(targets.map(async ([scope, box]) => {
-		if (!box || box.closed) { result.failed.push({ scope, error: "Scope delivery is unavailable." }); return; }
-		if (!box.session) { box.queue.push(text); result.queued.push(scope); return; }
-		try { await sendMailbox(box, text); result.delivered.push(scope); }
-		catch (error) { result.failed.push({ scope, error: String(error?.message ?? error) }); }
-	}));
-	return result;
+	const deliver = ([scope, box]) => {
+		if (!box || box.closed) { result.failed.push({ scope, error: "Scope delivery is unavailable." }); return Promise.resolve(); }
+		if (!box.session) { box.queue.push(text); result.queued.push(scope); return Promise.resolve(); }
+		return sendMailbox(box, text).then(
+			() => { result.delivered.push(scope); },
+			(error) => { result.failed.push({ scope, error: String(error?.message ?? error) }); },
+		);
+	};
+	const self = targets.find(([scope]) => scope === sender);
+	return Promise.all(targets.filter(([scope]) => scope !== sender).map(deliver))
+		.then(() => self ? deliver(self) : undefined)
+		.then(() => result);
 }
 
 function runningMapOf(base, process) {

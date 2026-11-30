@@ -95,7 +95,7 @@ export function createCoreTools({ tickets = {} } = {}) {
 		scope_abandon: (station, toolCallId, args, ctx) =>
 			abandonTicket(station, toolCallId, args, ctx, tickets),
 		scope_broadcast: (station, toolCallId, args, ctx) =>
-			(tickets.broadcast || broadcastTicket)(station, toolCallId, args, ctx),
+			broadcastTicket(station, toolCallId, args, ctx),
 	});
 }
 

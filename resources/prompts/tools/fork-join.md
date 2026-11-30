@@ -32,17 +32,17 @@ SEQ
   return file:line map, invariants, and edit boundaries
 ```
 
+## fork.invariant
+
+Required and non-empty: enumerate every tricky edge case, hard constraint, failure mode, and design invariant this scope must uphold (and must not dilute or bypass). State what must stay true, what boundary inputs or cross-layer contracts must be verified, and which shortcuts or false assumptions are forbidden.
+
 ## fork.profession
 
 Required: the identity of the LLM in the new subscope. Start with "You are " and name a role or a person to emulate — not a restatement of the `occam` plan. Injected under the birth receipt, fixed for the subscope's life.
 
 ## fork.budget
 
-One unit is one turn, meaning one LLM request; the calls in that request split the turn between them. Use tool names as keys, with non-negative integer turn budgets. An unlisted tool has zero budget; a call whose budget falls short still runs, and the record marks it panhandled. A budget may only fund tools the target role can hold: a `manager` must pass `{}` or omit it, an `inspector` may fund only its read-only tools, and an `editor` may not fund `bash`, `shell`, `eval`, `python`, `task`, or `manage_skill`. Free tools need no entry, so an empty budget `{}` is valid for a manager, a pure-reasoning subscope, or a spy; a `read` or `write` of a built-in protocol URI (`skill://`, `local://`, `ssh://`, `agent://`, `xd://`, `omp://`…) is free too. Size the budget for the work, not for individual calls; `state.remaining` reports it as `remaining/budget` per tool, and its clock entry as `<left> left of <budget>`. Rewinding never refunds any of it: a scope that plans to refill its budget by rewinding fails.
-
-## fork.time
-
-Do not pass `time`: the system derives the wall clock from the session's mean request duration and `max(1, sum of turns || n)`, so a manager's empty budget still gets the turns you estimated. It covers tool execution, so an I/O-heavy subscope can reach its deadline first; waiting in `scope_join` pauses it. A call past the deadline still returns its result, and the overrun is recorded as a panhandle and shown as `remaining.time: OVERTIME`.
+One unit is one turn, meaning one LLM request; the calls in that request split the turn between them. Use tool names as keys, with non-negative integer turn budgets. An unlisted tool has zero budget; a call whose budget falls short still runs, and the record marks it panhandled. A budget may only fund tools the target role can hold: a `manager` must pass `{}` or omit it, an `inspector` may fund only its read-only tools, and an `editor` may not fund `bash`, `shell`, `eval`, `python`, `task`, or `manage_skill`. Free tools need no entry, so an empty budget `{}` is valid for a manager, a pure-reasoning subscope, or a spy; a `read` or `write` of a built-in protocol URI (`skill://`, `local://`, `ssh://`, `agent://`, `xd://`, `omp://`…) is free too. Size the budget for the work, not for individual calls; `state.remaining` reports it as `remaining/budget` per tool. Rewinding never refunds any of it: a scope that plans to refill its budget by rewinding fails.
 
 ## fork.targets
 
@@ -62,7 +62,7 @@ Call `scope_join` only as the first tool call in a turn, including within a `js`
 
 ## return.tool
 
-Call `scope_return` with fresh `dafny`. It may follow calls that already completed in the same script — they took effect and were billed, and a rewind does not undo them — but never start it while another `api.*` call in the same script is still in flight: await them first. Once it commits, the turn is over for this scope, and every later `api.*` call fails, here and in any concurrent `js` beat of the same message; the first `scope_return` to land wins. The oath field is required (except when abandoned): `continue` rewinds and continues; `break` leaves early — a subscope publishes only after the candor demanded below, while root rewinds instead; the seal value seals the record for your caller to receive with `scope_join`, and any unreceived subscopes you own transfer to your caller or the nearest live receiver above it. When this scope has been abandoned, `scope_return` never rewinds and delivers immediately regardless of the oath field. The call ends the turn: any later `api.*` call throws.
+Call `scope_return` with fresh `dafny`. It may follow calls that already completed in the same script — they took effect and were billed, and a rewind does not undo them — but never start it while another `api.*` call in the same script is still in flight: await them first. Once it commits, the turn is over for this scope, and every later `api.*` call fails, here and in any concurrent `js` beat of the same message; the first `scope_return` to land wins. The oath field is required (except when abandoned): `continue` rewinds and continues; `break` leaves early — a subscope publishes only after the candor demanded below, while root rewinds instead; `seal` seals the record for your caller to receive with `scope_join`, and any unreceived subscopes you own transfer to your caller or the nearest live receiver above it. When this scope has been abandoned, `scope_return` never rewinds and delivers immediately regardless of the oath field. The call ends the turn: any later `api.*` call throws.
 
 ## return.dafny
 
@@ -70,7 +70,7 @@ Required. A fresh, dense report: reliable deductions, verification evidence, unr
 
 ## return.oath
 
-Required in normal mode, one of three values. `continue`: rewind and continue, with `dafny` replacing the record; the rewind re-baselines context and never restores budget or clock. `break`: an early exit. In a subscope it publishes to the caller exactly as the seal value does, and its `dafny` carries the shortfall confession. At root `break` does not end the work: it rewinds like `continue` and stamps the reborn context with the predecessor's degraded delivery, the user's dissatisfaction, and the demand for full-standard delivery. `a_ferocious_audacious_master_would_change_nothing`: seal the record; take it only when nothing remains worth changing. At root, receive every subscope you forked first. In `ABANDONED` mode, any value (including omitted) is accepted and never rewinds.
+Required in normal mode, one of three values. `continue`: rewind and continue, with `dafny` replacing the record; the rewind re-baselines context and never restores budget. `break`: an early exit. In a subscope it publishes to the caller exactly as `seal` does, and its `dafny` carries the shortfall confession. At root `break` does not end the work: it rewinds like `continue` and stamps the reborn context with the predecessor's degraded delivery, the user's dissatisfaction, and the demand for full-standard delivery. `seal`: take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing. At root, receive every subscope you forked first. In `ABANDONED` mode, any value (including omitted) is accepted and never rewinds.
 
 ## abandon.tool
 

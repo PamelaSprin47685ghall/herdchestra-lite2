@@ -95,6 +95,7 @@ const LINKS = [
 /** Facts the published build must carry. Any miss means stale code shipped. */
 const FINGERPRINTS = [
   { file: "src/station/domain/handoff.mjs", needle: "signed_sealed_hands_off_nothing_left_on_the_table", min: 1 },
+  { file: "src/station/domain/handoff.mjs", needle: 'RETURN_OATH_VALUE = "seal"', min: 1 },
   { file: "src/tools/catalog.mjs", needle: 'JS_TOOL_NAME = "js"', min: 1 },
   { file: "src/tools/catalog.mjs", needle: "name: JS_TOOL_NAME", min: 1 },
   { file: "src/tools/js-ticket.mjs", needle: "AsyncFunction", min: 1 },
@@ -108,6 +109,7 @@ const FINGERPRINTS = [
   { file: "resources/prompts/features.md", needle: "scope.hard", min: 1 },
   { file: "resources/prompts/features.md", needle: "### Golden workflow", min: 1 },
   { file: "resources/prompts/tools/fork-join.md", needle: "## fork.occam", min: 1 },
+  { file: "resources/prompts/tools/fork-join.md", needle: "## fork.invariant", min: 1 },
   { file: "resources/prompts/tools/fork-join.md", needle: "## fork.fsm", min: 0, max: 0 },
   { file: "src/scope/roles.mjs", needle: 'ROLE_REVIEWER = "reviewer"', min: 1 },
   { file: "src/scope/roles.mjs", needle: "ROLE_DEVOPS", min: 0, max: 0 },

@@ -466,7 +466,7 @@ export function childDisplayFor(root, ui, options = {}) {
 		request(ledger, ownerId) {
 			if (!current() || typeof binding.ui?.setWorkingMessage !== "function") return;
 			lastOwnerId = ownerId ?? "root";
-			binding.ui.setWorkingMessage(() => current() ? scopes().activity(lastOwnerId, root.isStreaming === true && rootWaits === 0, undefined, binding.goalOf?.() === true, ledger) : "Working…");
+			binding.ui.setWorkingMessage(() => current() ? scopes().activity(lastOwnerId, root.isStreaming === true && rootWaits === 0, binding.goalOf?.() === true, ledger) : "Working…");
 		},
 		attach(id, child) {
 			const unsubscribe = child.subscribe((event) => {

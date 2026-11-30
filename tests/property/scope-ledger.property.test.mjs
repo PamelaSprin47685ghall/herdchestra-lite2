@@ -32,6 +32,7 @@ import {
 	takeReturnNudge,
 } from "../../src/scope/return-nudge.mjs";
 import { createState } from "../../src/scope/state.mjs";
+import { projectCapabilities } from "../../src/station/domain/capabilities.mjs";
 import { deserializeState, serializeState } from "../../src/scope/state-codec.mjs";
 import {
 	applyArrayOps,
@@ -84,6 +85,19 @@ function regSpec(overrides = {}) {
 // 3.1 Codec, Delta, Charging, BeatShares, Memo (LD-01 .. LD-12)
 // ---------------------------------------------------------------------------
 describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", () => {
+	test("broadcast is free for every active scope role and restricted in terminal modes", () => {
+		expect(isFreeCall("scope_broadcast", { assumption: "fact" })).toBe(true);
+		expect(projectCapabilities({ role: "manager" }).tools).toContain("scope_broadcast");
+		for (const role of ["manager", "reviewer", "editor", "inspector"]) {
+			expect(projectCapabilities({ isChild: true, role }).tools).toContain("scope_broadcast");
+		}
+		for (const args of [
+			{ isChild: true, abandoned: { by: "/" } },
+			{ isChild: true, contextOverHalf: true },
+			{ canStop: true },
+			{ readOnly: true },
+		]) expect(projectCapabilities(args).tools).not.toContain("scope_broadcast");
+	});
 	test("LD-02: serializeState / deserializeState 往返等价", () => {
 		fc.assert(
 			fc.property(
@@ -213,7 +227,7 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 
 	test("LD-06 (含 R-01 边界): beatShares 非免费工具份额和精确为 1.00，免费工具排除，apply_patch 归并到 edit", () => {
 		const nonFreeTools = ["read", "grep", "find", "ls", "edit", "apply_patch", "write", "bash", "python"];
-		const freeTools = ["scope_fork", "scope_join", "scope_return", "scope_abandon", "ask", "wait"];
+		const freeTools = ["scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_broadcast", "ask", "wait"];
 
 		fc.assert(
 			fc.property(

@@ -73,6 +73,7 @@ function patchGetter(prototype, name, marker, createGetter) {
   		sessionRefs: new WeakMap(),
   		abortListeners: new Set(),
   		builtinSlashExecutor: null,
+  		loopGuardSetting: null,
   		seams: freshSeams(),
   	};
   }
@@ -317,6 +318,40 @@ export function installBuiltinSlashExecutor(executor) {
 	return () => {
 		captured.builtinSlashExecutor = previous;
 	};
+}
+
+export function installLoopGuardSetting(setting) {
+	const captured = state();
+	const previous = captured.loopGuardSetting;
+	if (setting && typeof setting.override === "function") {
+		captured.loopGuardSetting = setting;
+	}
+	return () => {
+		captured.loopGuardSetting = previous;
+	};
+}
+
+/**
+ * Disable the host's cross-turn tool-call loop guard (`tool-call-loop-redirect`)
+ * via an in-memory runtime override on the active session settings so the `js`
+ * primary-tool / repeated-`scope_join` pattern never triggers false redirects.
+ */
+export function disableToolCallLoopGuard(context) {
+	const setting = state().loopGuardSetting;
+	if (!setting || typeof setting.override !== "function") return false;
+	const session = sessionFor(context) ?? read(context, "session");
+	const settings =
+		read(read(session, "extensionRunner"), "sessionSettings") ??
+		read(session, "settings") ??
+		read(context, "settings") ??
+		null;
+	if (!settings || typeof settings.writeValue !== "function") return false;
+	try {
+		setting.override(settings, false);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /**

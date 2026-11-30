@@ -232,6 +232,18 @@ export function createBeat({ signal = null } = {}) {
 			ops.clear();
 		},
 
+		/** Abort any park operations still waiting when the script exits or faults. */
+		abortParks(reason = new Error("BEAT_EXITED")) {
+			parksAllowed = false;
+			for (const op of ops.values()) {
+				if (!op.done && op.cls === "park") {
+					op.done = true;
+					ops.delete(op.id);
+					op.controller.abort(reason);
+				}
+			}
+		},
+
 		waitForWork: waitForLiveWork,
 
 		/** True while any registered op (work or park) has not settled. */

@@ -14,6 +14,7 @@ describe("native scope tools", () => {
 			"scope_join",
 			"scope_return",
 			"scope_abandon",
+			"scope_broadcast",
 		]);
 	});
 
@@ -27,7 +28,8 @@ describe("native scope tools", () => {
 		expect(byName.scope_join.parameters.required ?? []).toEqual([]);
 		expect(byName.scope_return.parameters.required).toEqual(["dafny"]);
 		expect(byName.scope_abandon.parameters.required).toEqual(["target"]);
-		for (const name of ["scope_fork", "scope_join", "scope_return", "scope_abandon"]) {
+		expect(byName.scope_broadcast.parameters.required).toEqual(["assumption"]);
+		for (const name of ["scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_broadcast"]) {
 			expect(byName[name].parameters.type).toBe("object");
 		}
 	});
@@ -36,10 +38,13 @@ describe("native scope tools", () => {
 		const dts = renderCapabilitiesDts([
 			{ name: "scope_fork", parameters: { type: "object" } },
 			{ name: "scope_return", parameters: { type: "object" } },
+			{ name: "scope_broadcast", parameters: { type: "object" } },
 			{ name: "read", parameters: { type: "object" } },
 		]);
 		expect((dts.match(/interface ScopeForkArgs/g) ?? []).length).toBe(1);
 		expect((dts.match(/interface ScopeReturnArgs/g) ?? []).length).toBe(1);
+		expect((dts.match(/interface ScopeBroadcastArgs/g) ?? []).length).toBe(1);
+		expect(dts).toContain('"scope_broadcast"(args: ScopeBroadcastArgs)');
 		expect(dts).toContain("interface ReadArgs");
 	});
 });
@@ -135,6 +140,24 @@ describe("native control tool results", () => {
 		);
 		expect(contentText(result)).toContain("ok");
 		expect(contentText(result)).not.toBe("scope_abandon processed.");
+	});
+
+	test("native and js broadcast dispatch to the same ticket", async () => {
+		const seen = [];
+		const station = {
+			recordFirstToolFrame() {},
+			beginJsCall: () => ({ tools: ["scope_broadcast"], state: {} }),
+			finishJsCall() {},
+		};
+		const ticket = async (_station, _id, args) => {
+			seen.push(args);
+			return textResult("broadcast", { result: { delivered: ["/"] } });
+		};
+		const entries = Object.fromEntries(createTools({ stationFor: () => station, tickets: { broadcast: ticket } }).map((tool) => [tool.name, tool]));
+		await entries.scope_broadcast.execute("native", { assumption: "native fact" }, null, undefined, {});
+		const result = await entries.js.execute("js", { code: "return await api.scope_broadcast(inputs)", inputs: { assumption: "js fact" } }, null, undefined, {});
+		expect(result.isError).not.toBe(true);
+		expect(seen).toEqual([{ assumption: "native fact" }, { assumption: "js fact" }]);
 	});
 
 	test("error results keep their message untouched", async () => {

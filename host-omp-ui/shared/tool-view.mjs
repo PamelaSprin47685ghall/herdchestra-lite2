@@ -166,7 +166,7 @@ export function describeScopeCall(name, args, output) {
     const oath = spec.signed_sealed_hands_off_nothing_left_on_the_table;
     const plan =
       name === "scope_return"
-        ? oath === "a_ferocious_audacious_master_would_change_nothing"
+        ? oath === "seal"
           ? "seal"
           : oath === "continue"
             ? "continue"

@@ -17,7 +17,7 @@ export const scopeForkParameters = Object.freeze({
 			items: {
 				type: "object",
 				additionalProperties: false,
-				required: ["path", "occam", "profession", "n"],
+				required: ["path", "occam", "invariant", "profession", "n"],
 				properties: {
 					path: {
 						type: "string",
@@ -29,6 +29,12 @@ export const scopeForkParameters = Object.freeze({
 						minLength: 1,
 						description:
 							"Execution plan as minimal occam pseudocode: SEQ, PAR, ALT, IF, WHILE, with concrete actions on leaf lines.",
+					},
+					invariant: {
+						type: "string",
+						minLength: 1,
+						description:
+							"All tricky edge cases, hard constraints, and design invariants this scope must uphold (state what must stay true and what must not break).",
 					},
 					profession: {
 						type: "string",
@@ -87,13 +93,9 @@ export const scopeReturnParameters = Object.freeze({
 		},
 		signed_sealed_hands_off_nothing_left_on_the_table: {
 			type: "string",
-			enum: [
-				"a_ferocious_audacious_master_would_change_nothing",
-				"continue",
-				"break",
-			],
+			enum: ["seal", "continue", "break"],
 			description:
-				"continue rewinds with the new report; break is a degraded early exit that must confess the shortfall; the seal value publishes only when nothing remains worth changing. In ABANDONED mode any value publishes immediately.",
+				'Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, every forked subscope must be joined first). "continue": rewind and continue with fresh dafny replacing the record (never restores spent turns or budget). "break": degraded early exit—a subscope publishes to its caller and dafny MUST confess what fell short, what stays unresolved, and what the caller must redo; at root "break" rewinds under a dissatisfaction notice instead of finishing. In ABANDONED mode any value publishes immediately.',
 		},
 	},
 });

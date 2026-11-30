@@ -36,13 +36,13 @@ export const jsParameters = Object.freeze({
 			additionalProperties: true,
 			description:
 				"Always pass an object; pass an array only when the payload is genuinely a list. Never pass a bare string: a bare string is ambiguous between a literal value and serialized JSON, and a JSON-looking string will be decoded, so the runtime would have to guess. A JSON-encoded object or array is accepted only as a fallback; wrap string payloads in an object, e.g. { text: '...' }. " +
-				"MANDATORY payload bay for every non-trivial text value: file bodies (`write` `content`), diffs/patches (`edit` `old_string`/`new_string`), `scope_return` `dafny`, `scope_fork` `occam`, `ask` `html`, heredocs, or ANY string with two lines, quotes, backticks, or `${`. Write `inputs` BEFORE `code` every time (`inputs: { body: \"...\" }` -> `inputs.body`). Values here cross ONE JSON layer only — never parsed as JS source, never double-escaped; an object arrives verbatim as a runtime object. Skipping `inputs` because you think \"I will escape this string carefully inside `code`\" is the #1 self-inflicted `SyntaxError` failure mode: nothing executes, the burned turn stays on the ledger forever, and you re-emit the whole payload anyway. Omit `inputs` ONLY when `code` contains nothing longer than short paths or identifiers.",
+				"MANDATORY payload bay for every non-trivial text value: file bodies (`write` `content`), diffs/patches (`edit` `old_string`/`new_string`), `scope_return` `dafny`, `scope_fork` `occam`/`invariant`, `ask` `html`, heredocs, or ANY string with two lines, quotes, backticks, or `${`. Write `inputs` BEFORE `code` every time (`inputs: { body: \"...\" }` -> `inputs.body`). Values here cross ONE JSON layer only — never parsed as JS source, never double-escaped; an object arrives verbatim as a runtime object. Skipping `inputs` because you think \"I will escape this string carefully inside `code`\" is the #1 self-inflicted `SyntaxError` failure mode: nothing executes, the burned turn stays on the ledger forever, and you re-emit the whole payload anyway. Omit `inputs` ONLY when every argument in `code` is a short single-line identifier, number, or boolean.",
 		},
 		code: {
 			type: "string",
 			minLength: 1,
 			description:
-				"SHORT async JS glue ONLY (`api`, `state`, `inputs` in scope; bare expression returns implicitly, statement body needs `return`; always `await` api calls). NEVER embed multiline text, file bodies, patches, `dafny`, `occam`, `html`, or heredocs here. STOP-TRIGGER: if you catch yourself typing `\\n`, a backtick, `${`, or escaped quotes inside `code`, STOP IMMEDIATELY — you are walking straight into a two-layer escaping `SyntaxError` that kills the call before any api method runs and burns the turn for nothing. Put the payload in `inputs.<key>` and pass `inputs.<key>` here instead.",
+				"SHORT async JS glue ONLY (`api`, `state`, `inputs` in scope; bare expression returns implicitly, statement body needs `return`; always `await` api calls). NEVER embed multiline text, file bodies, patches, `dafny`, `occam`, `invariant`, `html`, or heredocs here. STOP-TRIGGER: if you catch yourself typing `\\n`, a backtick, `${`, or escaped quotes inside `code`, STOP IMMEDIATELY — you are walking straight into a two-layer escaping `SyntaxError` that kills the call before any api method runs and burns the turn for nothing. Put the payload in `inputs.<key>` and pass `inputs.<key>` here instead.",
 		},
 	},
 });
@@ -190,6 +190,7 @@ interface ScopeForkItem {
 	 */
 	path: string;
 	occam: string;
+	invariant: string;
 	profession: string;
 	n: number;
 	/** Allowed tool turn budgets for the target role. Omit or {} for a manager and a pure-reasoning inspector. */
@@ -265,9 +266,9 @@ interface ScopeBroadcastResult {
 
 interface ScopeReturnArgs {
 	dafny: string;
-	/** Required in normal mode. "continue" rewinds with fresh dafny; a rewind replays context only and never restores budget or clock. "break" is a degraded delivery: a non-root scope seals and must own its shortfall in dafny, while root rewinds and carries the user's dissatisfaction note. The seal value publishes a finished record, and at root ends the work. Ignored in ABANDONED mode (always publishes without rewinding). */
+	/** Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, receive every forked subscope first). "continue": rewind with fresh dafny; a rewind replays context only and never restores spent turns or budget. "break": degraded early exit—a non-root scope seals and dafny MUST confess the shortfall, while root rewinds under the user's dissatisfaction note. Ignored in ABANDONED mode (always publishes without rewinding). */
 	signed_sealed_hands_off_nothing_left_on_the_table?:
-		| "a_ferocious_audacious_master_would_change_nothing"
+		| "seal"
 		| "continue"
 		| "break";
 }
@@ -284,7 +285,7 @@ interface ScopeReturnArgs {
 	scope: string;
 	autopilot?: boolean;
 	canStop?: boolean;
-	/** Subscope only: what is left, never what is used. Tools as "remaining/budget"; time as "<left> left of <budget>" or "OVERTIME"; panhandled only when nonzero. */
+	/** Subscope only: what is left, never what is used. Tools as "remaining/budget"; panhandled only when nonzero. */
 	remaining?: Record<string, string | number>;
 	unreceived: number;
 	/** Global directory delta since your previous turn (overwrite semantics per path): "running | model | base+ / window" or "done | model | ctx / window". Omitted when unchanged. */

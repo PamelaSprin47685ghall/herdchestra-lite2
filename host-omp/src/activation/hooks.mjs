@@ -5,7 +5,7 @@ import {
 	releaseScopeReturnRunHold,
 	stopAfterScopeReturn,
 } from "../host/branch-context.mjs";
-import { sessionFor } from "../host/capture.mjs";
+import { disableToolCallLoopGuard, sessionFor } from "../host/capture.mjs";
 import { confiscateContext } from "../host/tool-confiscation.mjs";
 import {
 activatePrintGoalFromPrompt,
@@ -153,6 +153,9 @@ export function wireHooks(pi, engine) {
   	const boundSessions = new WeakSet();
   	const bindSession = (ctx) => {
   		const station = stationOf(ctx);
+  		if (station.portTable?.herd === "on") {
+  			disableToolCallLoopGuard(ctx);
+  		}
   		const session = dispatchSession(ctx);
   		if (session) {
   			stopAfterScopeReturn(session.agent, session);
@@ -177,7 +180,6 @@ export function wireHooks(pi, engine) {
 	pi.on("before_provider_request", (_event, ctx) => {
 		const station = stationOf(ctx);
 		station.noteScopeRequest?.();
-		station.beginRequestSample?.(Date.now());
 	});
 	pi.on("session_start", (_event, ctx) => {
 		const station = bindSession(ctx);

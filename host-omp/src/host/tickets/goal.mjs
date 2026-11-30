@@ -135,17 +135,39 @@ async function dropRuntime(ctx) {
 	}
 }
 
-/** Send the first turn. A runtime session uses `session.prompt` so print mode
- * drives the run instead of leaving a fire-and-forget host message behind. */
+/** Send the first turn without blocking the caller for the entire turn loop. */
 async function deliverFirstTurn(pi, ctx, text, station) {
 	const { session } = sessionRuntimeOf(ctx);
 	try {
 		if (session && typeof session.prompt === "function") {
-			await session.prompt(text, {
-				attribution: "user",
-				expandPromptTemplates: false,
-				runCommands: false,
-				...(session.isStreaming ? { streamingBehavior: "steer" } : {}),
+			let settled = false;
+			let resolveAdmission;
+			const admission = new Promise((resolve) => {
+				resolveAdmission = resolve;
+			});
+			const admit = () => {
+				if (settled) return;
+				settled = true;
+				resolveAdmission();
+			};
+			let promptFailed = null;
+			const run = Promise.resolve(
+				session.prompt(text, {
+					attribution: "user",
+					expandPromptTemplates: false,
+					runCommands: false,
+					...(session.isStreaming ? { streamingBehavior: "steer" } : {}),
+					onPromptAdmitted: admit,
+				}),
+			);
+			run.then(admit, (error) => {
+				promptFailed = error;
+				admit();
+			});
+			await admission;
+			if (promptFailed) throw promptFailed;
+			run.catch((error) => {
+				record("tickets", error, { kind: "goal-prompt", chars: text.length });
 			});
 			return { ok: true };
 		}
@@ -539,6 +561,22 @@ export async function handleGoalInput(event, ctx, station, pi) {
 		}
 
 		if (parsed.action === "set") {
+			const { session } = sessionRuntimeOf(ctx);
+			const canRewriteToHostPrompt =
+				parsed.text !== "" &&
+				!parsed.text.startsWith("/") &&
+				!session?.isStreaming &&
+				(event?.source === "rpc" ||
+					event?.source === "interactive" ||
+					typeof session?.prompt === "function");
+			if (canRewriteToHostPrompt) {
+				const result = await station.onGoalCommand(parsed.text, ctx, { skipPrompt: true });
+				if (result?.ok === false) {
+					notifyResult(ctx, result);
+					return { handled: true };
+				}
+				return { text: parsed.text };
+			}
 			const result = await station.onGoalCommand(parsed.text, ctx);
 			notifyResult(ctx, result);
 			return { handled: true };

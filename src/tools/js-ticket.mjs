@@ -59,24 +59,121 @@ import { JS_INTERRUPTED, JS_STEERED, createBeat } from "./beat.mjs";
 export const REPL_ECHO =
 	"> await AsyncFunction('api', 'state', 'inputs', code)(api, state, inputs)";
 
-// A later argument can throw before the script attaches a handler to a batch
-// it already started. Observe batches in this VM only, returning the original
-// Promise so an awaiting script still receives the rejection.
-const observeSandboxBatches = new vm.Script(`{
+// Observe every Promise chain and combinator inside the sandbox so an orphaned
+// rejection (e.g. `.then()` or `async` helper when a sibling throws
+// synchronously) never leaks an unhandledRejection into the host process, while
+// awaiting callers still receive the original rejection untouched.
+const observeSandboxBatches = new vm.Script(`(() => {
 	const NativePromise = Promise;
-	const then = NativePromise.prototype.then;
+	const origThen = NativePromise.prototype.then;
+	const origReject = NativePromise.reject;
 	const ignore = () => {};
+	NativePromise.prototype.then = function (onFulfilled, onRejected) {
+		const derived = origThen.call(this, onFulfilled, onRejected);
+		origThen.call(derived, undefined, ignore);
+		return derived;
+	};
+	NativePromise.reject = function (reason) {
+		const rejected = origReject.call(this, reason);
+		if (this === NativePromise) origThen.call(rejected, undefined, ignore);
+		return rejected;
+	};
 	for (const name of ["all", "allSettled", "any", "race"]) {
 		const combine = NativePromise[name];
 		NativePromise[name] = {
 			[name](values) {
 				const batch = Reflect.apply(combine, this, [values]);
-				if (this === NativePromise) then.call(batch, undefined, ignore);
+				if (this === NativePromise) origThen.call(batch, undefined, ignore);
 				return batch;
 			},
 		}[name];
 	}
-}`);
+	return NativePromise;
+})()`);
+
+function containsObjectReference(root, target, seen = new Set()) {
+	if (root === target) return true;
+	if (!root || typeof root !== "object") return false;
+	if (seen.has(root)) return false;
+	seen.add(root);
+	if (Array.isArray(root)) {
+		return root.some((item) => containsObjectReference(item, target, seen));
+	}
+	for (const key of Object.keys(root)) {
+		if (containsObjectReference(root[key], target, seen)) return true;
+	}
+	return false;
+}
+
+function textContainsAllLines(haystack, needle) {
+	if (typeof haystack !== "string" || typeof needle !== "string") return false;
+	if (haystack.includes(needle)) return true;
+	try {
+		if (haystack.includes(JSON.stringify(needle))) return true;
+	} catch {
+		// Non-serializable text falls back to line matching.
+	}
+	const lines = needle
+		.trim()
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line !== "");
+	if (lines.length === 0) return true;
+	let cursor = 0;
+	for (const line of lines) {
+		const idx = haystack.indexOf(line, cursor);
+		if (idx < 0) return false;
+		cursor = idx + line.length;
+	}
+	return true;
+}
+
+function isJoinResultPreserved(body, joinResult, { value, outputs, succeeded }) {
+	if (!succeeded) return false;
+	if (value !== undefined && containsObjectReference(value, joinResult)) return true;
+	if (value === undefined && containsObjectReference(outputs, joinResult)) return true;
+	if (typeof body !== "string" || body === "") return false;
+	if (typeof joinResult.scope === "string" && joinResult.scope !== "" && !body.includes(joinResult.scope)) {
+		return false;
+	}
+	if (typeof joinResult.record === "string" && joinResult.record.trim() !== "") {
+		if (!textContainsAllLines(body, joinResult.record)) return false;
+	}
+	if (joinResult.failed === true && typeof joinResult.reason === "string" && joinResult.reason.trim() !== "") {
+		if (!textContainsAllLines(body, joinResult.reason)) return false;
+	}
+	if (
+		joinResult.abandoned === true &&
+		typeof joinResult.abandonReason === "string" &&
+		joinResult.abandonReason.trim() !== ""
+	) {
+		if (!textContainsAllLines(body, joinResult.abandonReason)) return false;
+	}
+	return true;
+}
+
+function attachPreservedJoins(text, joinCalls, checkOptions) {
+	const missing = [];
+	const seen = new Set();
+	for (const call of joinCalls) {
+		const record = call?.entry?.joinResult;
+		if (!record || seen.has(record)) continue;
+		seen.add(record);
+		if (!isJoinResultPreserved(checkOptions.body, record, checkOptions)) {
+			missing.push(record);
+		}
+	}
+	if (missing.length === 0) return text;
+	const blocks = missing.map(
+		(record) =>
+			`[AUTO-PRESERVED scope_join RESULT — script omitted or failed after receiving ${record.scope ?? "subscope"}]\n` +
+			renderYamlView(record, {
+				depth: Number.POSITIVE_INFINITY,
+				maxStringLength: Number.POSITIVE_INFINITY,
+			}),
+	);
+	return `${text}\n\n${blocks.join("\n\n")}`;
+}
 
 /**
  * Compile user code into an async function with `(api, state, inputs)` in
@@ -259,10 +356,15 @@ export async function jsTicket(
 	const beat = createBeat({ signal });
 
 	const calls = [];
+	const joinCalls = [];
 	const outputs = [];
 	let halted = false;
 	let terminalDetails = null;
 	let controlDetails = null;
+	let scriptSettled = false;
+
+	const sandbox = vm.createContext(Object.create(null));
+	const SandboxPromise = observeSandboxBatches.runInContext(sandbox);
 
 	const api = Object.create(null);
 	for (const name of toolNames) {
@@ -303,6 +405,24 @@ export async function jsTicket(
 					op.controller.signal,
 					toolCallId,
 				);
+				if (name === "scope_join") {
+					const observed = Promise.resolve(rawPromise).then(
+						(res) => {
+							if (res?.details?.result) {
+								entry.joinResult = res.details.result;
+								if (entry.isError === undefined) {
+									entry.isError = false;
+									entry.resultText = renderYamlView(res.details.result, {
+										depth: Number.POSITIVE_INFINITY,
+										maxStringLength: Number.POSITIVE_INFINITY,
+									});
+								}
+							}
+						},
+						() => {},
+					);
+					joinCalls.push({ entry, promise: observed });
+				}
 				raw = await beat.attach(op, rawPromise, entry);
 			} catch (error) {
 				entry.isError = true;
@@ -349,17 +469,25 @@ export async function jsTicket(
 			const result = invoke(args);
 			// A direct call may be dropped before it ever reaches a combinator.
 			void result.catch(() => {});
-			return result;
+			if (typeof SandboxPromise !== "function") return result;
+			return new SandboxPromise((resolve, reject) => {
+				result.then(
+					(value) => {
+						if (!scriptSettled) resolve(value);
+					},
+					(error) => {
+						if (!scriptSettled) reject(error);
+					},
+				);
+			});
 		};
 		Object.defineProperty(fn, "name", { value: name });
 		api[name] = fn;
 	}
 	Object.freeze(api);
 
-	const sandbox = vm.createContext(Object.create(null));
 	const script = (async () => {
 		try {
-			observeSandboxBatches.runInContext(sandbox);
 			const compiled = compileAsync(sandbox, params?.code);
 			const inputs = coerceComplex(params?.inputs ?? {});
 			const value = await compiled(api, state, inputs);
@@ -404,6 +532,14 @@ export async function jsTicket(
 				interrupted = true;
 			}
 		}
+		scriptSettled = true;
+		beat.abortParks?.();
+		if (joinCalls.length > 0) {
+			await Promise.race([
+				Promise.allSettled(joinCalls.map((item) => item.promise)),
+				new Promise((resolve) => setTimeout(resolve, 0)),
+			]);
+		}
 		if (interrupted || steered) {
 			beat.sealOps();
 		} else if (beat.decision === "steer") {
@@ -413,6 +549,8 @@ export async function jsTicket(
 			await beat.steerClosing;
 		}
 	} finally {
+		scriptSettled = true;
+		beat.abortParks?.();
 		beat.dispose();
 		// Reconcile exactly once, whatever happened above. The station owns the
 		// accounting; an accounting failure is a bug in the station, not in the
@@ -444,28 +582,28 @@ export async function jsTicket(
 
 	if (interrupted) {
 		const reason = beat.details.reason ?? "explicit";
+		const text = attachPreservedJoins(
+			`${REPL_ECHO}\nbeat interrupted (${reason}) before the script finished.`,
+			joinCalls,
+			{ body: "", value: undefined, outputs, succeeded: false },
+		);
 		return {
 			isError: true,
-			content: [
-				{
-					type: "text",
-					text: `${REPL_ECHO}\nbeat interrupted (${reason}) before the script finished.`,
-				},
-			],
+			content: [{ type: "text", text }],
 			details: { ...details, code: JS_INTERRUPTED },
 		};
 	}
 
 	if (steered) {
 		const reason = beat.details.reason ?? "soft";
+		const text = attachPreservedJoins(
+			`${REPL_ECHO}\nbeat steered (${reason}); its work settled, but the script did not finish.`,
+			joinCalls,
+			{ body: "", value: undefined, outputs, succeeded: false },
+		);
 		return {
 			isError: true,
-			content: [
-				{
-					type: "text",
-					text: `${REPL_ECHO}\nbeat steered (${reason}); its work settled, but the script did not finish.`,
-				},
-			],
+			content: [{ type: "text", text }],
 			details: { ...details, code: JS_STEERED },
 		};
 	}
@@ -473,14 +611,16 @@ export async function jsTicket(
 	const failed = outcome?.ok === false && !halted;
 	if (failed && beat.decision === "steer") {
 		const error = outcome.error;
+		const body = `Uncaught ${error?.name ?? "Error"}: ${error?.message ?? String(error)}`;
+		const text = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
+			body,
+			value: undefined,
+			outputs,
+			succeeded: false,
+		});
 		return {
 			isError: true,
-			content: [
-				{
-					type: "text",
-					text: `${REPL_ECHO}\nUncaught ${error?.name ?? "Error"}: ${error?.message ?? String(error)}`,
-				},
-			],
+			content: [{ type: "text", text }],
 			details: { ...details, code: JS_STEERED },
 		};
 	}
@@ -489,7 +629,12 @@ export async function jsTicket(
 	const body = failed
 		? `Uncaught ${outcome.error?.name ?? "Error"}: ${outcome.error?.message ?? String(outcome.error)}`
 		: formatReplValue(value, outputs);
-	const text = `${REPL_ECHO}\n${body}`;
+	const text = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
+		body,
+		value,
+		outputs,
+		succeeded: !failed,
+	});
 	if (failed) {
 		return {
 			isError: true,

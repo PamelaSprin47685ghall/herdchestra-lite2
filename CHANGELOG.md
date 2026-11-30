@@ -4,6 +4,17 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [12.1.1] — 2026-11-30
+
+### Changed
+
+- A published record now carries the subscope's assistant text and its `dafny`
+  only. The pug-formatted one-line-per-tool-call history is gone, along with
+  tool results, thinking, and broadcasts. The same renderer feeds a rewind, so
+  a reborn generation also reads its predecessor's words and report, not its
+  calls. A worker that only called tools still counts as having produced a
+  turn: the fallback checks the messages, not the rendered text.
+
 ## [12.1.0] — 2026-11-30
 
 ### Added

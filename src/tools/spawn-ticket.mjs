@@ -363,8 +363,19 @@ export async function spawnChildTicket(spec, ports) {
 
 		const added = messagesOf(session).slice(before);
 		const text = unpublished ? "" : renderChildRecord(added, { start: 0 });
+		// A child that only called tools still produced a turn. The rendered text
+		// is empty for it now that the record carries words only, so the failure
+		// test reads the messages, not the rendering.
+		const produced = added.some(
+			(message) =>
+				message?.role === "assistant" &&
+				Array.isArray(message.content) &&
+				message.content.some(
+					(block) => block?.type === "text" || block?.type === "toolCall",
+				),
+		);
 		const frozen = outcomeOf(registry, spec.forkId);
-		if (text.trim() === "" && !failed && !unpublished && !frozen?.record) {
+		if (!produced && !failed && !unpublished && !frozen?.record) {
 			failed = true;
 			reason =
 				"the worker in the forked scope produced no messages; the host accepted the prompt but recorded no turn";

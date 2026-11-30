@@ -10,7 +10,8 @@ import { defaultFeatures } from "../../src/features/herd/features.mjs";
 import { loadDoc, placeholderNames, render } from "../../src/prompts/index.mjs";
 import { injectSystemPrompt, persistentOperatingSkill } from "../../src/prompts/inject.mjs";
 import { collectUserPrompts, mergeUserPrompts } from "../../src/relay/prompts.mjs";
-import { createForkRegistry, notifyWaiters } from "../../src/scope/fork-registry.mjs";
+import { createForkRegistry, notifyWaiters, outcomeOf } from "../../src/scope/fork-registry.mjs";
+import { renderChildRecord } from "../../src/transcript/replay.mjs";
 import { forkOf } from "../../src/scope/ledger-charge.mjs";
 import {
 	createBracketLedger,
@@ -369,6 +370,78 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		);
 		expect(forkOf(ledger, "f-leaf").safeSnapshotLeafId).toBe("entry-asst-1");
 		expect(forkOf(ledger, "f-leaf").snapshotContextTokens).toBe(4321);
+	});
+
+	test("PM-2b: renderChildRecord 只保留 assistant 文本，工具调用不进入 record", () => {
+		expect(
+			renderChildRecord([
+				{
+					role: "assistant",
+					content: [
+						{ type: "text", text: "checked the boundary" },
+						{ type: "toolCall", name: "read", arguments: { path: "src/a.mjs" } },
+					],
+				},
+				{ role: "toolResult", content: "noise" },
+			]),
+		).toBe("checked the boundary");
+	});
+
+	test("PM-2c: 只调工具、无文本的子 scope 不被判为未产生消息", async () => {
+		const registry = createForkRegistry();
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "f-tools",
+			ownerId: "root",
+			depth: 0,
+			path: "/inspector.tools",
+			occam: "SEQ\n  read src/a.mjs\n  return map",
+			profession: "You are an inspector.",
+			budget: { read: 2 },
+		});
+		const messages = [];
+		const session = {
+			agent: { id: "agent-tools", state: { messages, stopReason: "stop" } },
+			async prompt(text) {
+				messages.push({ role: "user", content: text });
+				messages.push({
+					role: "assistant",
+					content: [
+						{ type: "toolCall", name: "read", arguments: { path: "src/a.mjs" } },
+					],
+				});
+				markReady(ledger, "f-tools", { ok: true });
+			},
+			async settleInFlightMessagePersistence() {},
+		};
+		await spawnChildTicket(
+			{
+				forkId: "f-tools",
+				path: "/inspector.tools",
+				upscopePath: "/",
+				callerPath: "/",
+				childDepth: 1,
+				occam: "SEQ\n  read src/a.mjs\n  return map",
+				receipt: "You are now in the scope /inspector.tools,",
+			},
+			{
+				registry,
+				ledger,
+				createSession: async () => ({ ok: true, session, originEntryId: "entry-0" }),
+				prepareChild: () => ({
+					station: {
+						manager: { getBranch: () => [], getLeafId: () => "entry-0" },
+						adoptChildBranch() {},
+						seedCapKeys() {},
+						measuredOccupancy: () => 0,
+					},
+					ctx: {},
+				}),
+			},
+		);
+		const outcome = outcomeOf(registry, "f-tools");
+		expect(outcome?.failed).toBe(false);
+		expect(outcome?.record).toBe("");
 	});
 
 	test("PM-3: occam、reviewer、Golden workflow 与 clean-room workspace.clean 提示词与协议契约", () => {

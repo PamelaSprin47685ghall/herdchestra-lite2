@@ -3,44 +3,18 @@
 // The parent reads the child's record through one tool result. Plain text
 // keeps that legal for every provider: no duplicated tool-call pairing, no
 // cross-model thinking signature, no reasoning item id. The record carries
-// what the child said and one line per tool call, arguments included: the
-// parent can re-run the call from the record alone. Results are the child's
-// working noise. This module is pure. It reads no clock and performs no I/O.
-
-/** Compact JSON for one argument value; `undefined` stays readable. */
-function attribute(value) {
-	return value === undefined ? "undefined" : JSON.stringify(value);
-}
-
-/**
- * One tool call as one line: `name(key="value", key2=json)`.
- *
- * Pug-like attributes, in the order the arguments object already has. A
- * string is a JSON-quoted literal, so a newline stays `\n` and the call stays
- * on one line. Every other value is compact JSON, so a nested object keeps
- * its shape without a second line. Nothing is sliced, filtered, or capped.
- */
-function callLine(name, args) {
-	const label = String(name ?? "");
-	if (args === undefined || args === null) return `${label}()`;
-	if (typeof args !== "object" || Array.isArray(args)) {
-		return `${label}(${attribute(args)})`;
-	}
-	const keys = Object.keys(args);
-	if (keys.length === 0) return `${label}()`;
-	return `${label}(${keys.map((key) => `${key}=${attribute(args[key])}`).join(", ")})`;
-}
+// what the child said. Tool calls, results, thinking, and bookkeeping stay
+// out, because the parent acts on the child's words, not on a replay of its
+// calls. This module is pure. It reads no clock and performs no I/O.
 
 /**
  * Render a slice of one branch as the record the parent will read.
  *
  * options.start / options.end select the message range, [start, end).
  *
- * Every assistant text block becomes one line, verbatim. Every tool call
- * becomes one `name(...)` line: a child's own text reaches the parent, and the
- * parent as its arguments, like any other call. Thinking blocks, tool
- * results, user broadcasts, and bookkeeping entries never reach the parent.
- * Lines are joined with `\n`.
+ * Every assistant text block becomes one line, verbatim. Tool calls, thinking
+ * blocks, tool results, user broadcasts, and bookkeeping entries never reach
+ * the parent. Lines are joined with `\n`.
  */
 export function renderChildRecord(messages, options = {}) {
 	const source = Array.isArray(messages) ? messages : [];
@@ -55,13 +29,9 @@ export function renderChildRecord(messages, options = {}) {
 		if (message.role === "assistant") {
 			const content = Array.isArray(message.content) ? message.content : [];
 			for (const block of content) {
-				if (block?.type === "text") {
-					const text = String(block.text ?? "").trim();
-					if (text !== "") lines.push(text);
-					continue;
-				}
-				if (block?.type !== "toolCall") continue;
-				lines.push(callLine(block.name, block.arguments));
+				if (block?.type !== "text") continue;
+				const text = String(block.text ?? "").trim();
+				if (text !== "") lines.push(text);
 			}
 			continue;
 		}

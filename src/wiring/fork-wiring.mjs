@@ -20,11 +20,14 @@ import {
 	identityForAgent,
 	interruptFork,
 	ledgerFor,
+	notifyWaiters,
 	outcomeOf,
 	pulse,
 	setIdentity,
 	setOutcome,
 } from "../scope/fork-registry.mjs";
+import { forkOf } from "../scope/ledger-charge.mjs";
+import { liveReceiverOf, reparentOrphans } from "../scope/ledger-brackets.mjs";
 import { createDisplayBinder } from "../station/display-holder.mjs";
 import { buildChildIdentity } from "../station/domain/identity.mjs";
 import { bindProcessLedger } from "../station/domain/fork-ledger.mjs";
@@ -145,23 +148,37 @@ function mailboxMap(wiring, ledger) {
 	return map;
 }
 
-function pendingMailbox(wiring, ledger, id, path) {
-	const box = { path, queue: [], session: null, send: null, tail: Promise.resolve(), closed: false };
+function pendingMailbox(wiring, ledger, id, path, isDeliverable = null) {
+	const box = {
+		path,
+		queue: [],
+		session: null,
+		send: null,
+		tail: Promise.resolve(),
+		closed: false,
+		isDeliverable,
+	};
 	mailboxMap(wiring, ledger).set(id, box);
 	return box;
 }
 
-function closeMailbox(wiring, ledger, id, box) {
+function closeMailbox(wiring, ledger, id, box, clearChildQueues = null) {
 	if (!box) return;
 	box.closed = true;
 	box.queue.length = 0;
 	const map = mailboxMap(wiring, ledger);
 	if (map.get(id) === box) map.delete(id);
+	if (box.session && typeof clearChildQueues === "function") {
+		clearChildQueues(box.session);
+	}
 }
 
 function sendMailbox(box, text) {
 	const send = box.tail.then(() => {
 		if (box.closed) throw new Error("Scope closed before delivery.");
+		if (typeof box.isDeliverable === "function" && !box.isDeliverable()) {
+			throw new Error("Scope closed before delivery.");
+		}
 		if (typeof box.send !== "function") throw new Error("Steer delivery is unavailable.");
 		return box.send(box.session, text);
 	});
@@ -171,6 +188,10 @@ function sendMailbox(box, text) {
 
 function activateMailbox(box, session, send, report) {
 	if (!box || box.closed) return;
+	if (typeof box.isDeliverable === "function" && !box.isDeliverable()) {
+		box.queue.length = 0;
+		return;
+	}
 	box.session = session;
 	box.send = send;
 	for (const text of box.queue.splice(0)) {
@@ -185,7 +206,7 @@ function broadcastToLedger(wiring, ledger, sender, text) {
 	targets.push(["/", root]);
 	for (const id of ledger.order ?? []) {
 		const record = ledger.forks?.[id];
-		if (record?.status !== "running") continue;
+		if (record?.status !== "running" || record.abandonRequested === true) continue;
 		targets.push([record.path ?? id, map.get(id)]);
 	}
 	targets.sort((a, b) => Number(a[0] === sender) - Number(b[0] === sender));
@@ -233,10 +254,16 @@ function spawnPortFor(station, base, binder, options, wiring, process) {
 			persistRoot: () => station.persist?.(),
 		});
 		setIdentity(base.registry, spec.forkId, identity);
-		const box = pendingMailbox(wiring, base.ledger, spec.forkId, spec.path);
+		const isDeliverable = () => {
+			const record = forkOf(base.ledger, spec.forkId);
+			return record?.status === "running" && record.abandonRequested !== true;
+		};
+		const box = pendingMailbox(wiring, base.ledger, spec.forkId, spec.path, isDeliverable);
 		const ports = {
 			activateBroadcast: (session) => activateMailbox(box, session, options.sendSteer, wiring.report),
-			closeBroadcast: () => closeMailbox(wiring, base.ledger, spec.forkId, box),
+			closeBroadcast: () =>
+				closeMailbox(wiring, base.ledger, spec.forkId, box, options.clearChildQueues),
+			clearChildQueues: (session) => options.clearChildQueues?.(session),
 			registry: base.registry,
 			ledger: base.ledger,
 			display: { attach: binder.attachDisplay },
@@ -258,12 +285,22 @@ function spawnPortFor(station, base, binder, options, wiring, process) {
 		(wiring.spawn ?? spawnChildTicket)(spec, ports).catch((error) => {
 			ports.closeBroadcast();
 			wiring.report?.("fork", error, { forkId: spec.forkId, phase: "ticket" });
+			const recordBefore = forkOf(base.ledger, spec.forkId);
+			const wasRunning = recordBefore?.status === "running";
+			const receiver = wasRunning
+				? liveReceiverOf(base.ledger, recordBefore.ownerId ?? "root")
+				: null;
 			writeFrozenOutcome(base.registry, spec.forkId, {
 				record: "",
 				failed: true,
 				reason: String(error?.message ?? error),
 			});
 			pulse(base.registry, base.ledger, spec.forkId, outcomeOf(base.registry, spec.forkId));
+			if (wasRunning && receiver && receiver !== spec.forkId) {
+				reparentOrphans(base.ledger, spec.forkId, receiver);
+				notifyWaiters(base.registry);
+			}
+			ports.persistLedger?.();
 		});
 		return true;
 	};

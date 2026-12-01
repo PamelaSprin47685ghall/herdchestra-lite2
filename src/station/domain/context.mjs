@@ -93,26 +93,44 @@ function entryProvider(entry) {
 	return null;
 }
 
-function lookupCatalogKey(catalog, rawKey) {
+function lookupCatalogKey(catalog, rawKey, explicitProvider = null) {
 	if (!catalog || typeof rawKey !== "string") return null;
 	const key = rawKey.trim();
 	if (key === "") return null;
+	const normalizedExplicit =
+		typeof explicitProvider === "string" && explicitProvider.trim() !== ""
+			? explicitProvider.trim().toLowerCase()
+			: null;
 	const candidates = [key];
 	const stripped = stripThinking(key);
 	if (stripped !== key) candidates.push(stripped);
 	for (const candidate of candidates) {
-		const direct = catalog.byFullId?.get?.(candidate) ?? catalog.byId?.get?.(candidate) ?? null;
-		const directWin = extractModelWindow(direct);
-		if (directWin !== null) return directWin;
+		const fullMatch = catalog.byFullId?.get?.(candidate) ?? null;
+		const fullWin = extractModelWindow(fullMatch);
+		if (fullWin !== null) return fullWin;
 
 		const slash = candidate.indexOf("/");
+		const candidateProvider =
+			normalizedExplicit ??
+			(slash > 0 && slash < candidate.length - 1
+				? candidate.slice(0, slash).toLowerCase()
+				: null);
+
+		const idMatch = catalog.byId?.get?.(candidate) ?? null;
+		if (idMatch) {
+			const idProvider = entryProvider(idMatch);
+			if (normalizedExplicit === null || idProvider === null || idProvider === normalizedExplicit) {
+				const idWin = extractModelWindow(idMatch);
+				if (idWin !== null) return idWin;
+			}
+		}
+
 		if (slash > 0 && slash < candidate.length - 1) {
-			const provider = candidate.slice(0, slash).toLowerCase();
 			const bare = candidate.slice(slash + 1);
 			const bareEntry = catalog.byId?.get?.(bare) ?? null;
 			const bareProvider = entryProvider(bareEntry);
 			// Never borrow another provider's window (e.g. kw92 1M vs kw92lite 200k).
-			if (bareEntry && (bareProvider === null || bareProvider === provider)) {
+			if (bareEntry && (bareProvider === null || bareProvider === candidateProvider)) {
 				const bareWin = extractModelWindow(bareEntry);
 				if (bareWin !== null) return bareWin;
 			}
@@ -127,9 +145,10 @@ function sameModelIdentity(a, b) {
 	const nb = stripThinking(b.trim()).toLowerCase();
 	if (na === "" || nb === "") return false;
 	if (na === nb) return true;
-	// Allow a provider-qualified key to match a bare key while keeping two
-	// distinct providers ("kw92/..." vs "kw92lite/...") distinct.
-	return na.endsWith(`/${nb}`) || nb.endsWith(`/${na}`);
+	// Allow a provider-qualified key to match a bare key (no slash) while keeping
+	// two distinct provider-qualified keys (e.g. "kw92/openai-codex/foo" vs
+	// "openai-codex/foo") strictly distinct.
+	return (!nb.includes("/") && na.endsWith(`/${nb}`)) || (!na.includes("/") && nb.endsWith(`/${na}`));
 }
 
 function safeCall(fn) {
@@ -170,12 +189,16 @@ export function resolveContextWindow(station, ctx = null) {
 	const fromCtx = ctx ? safeCall(() => station.host?.model?.of?.(ctx)) : null;
 	const live = fromCtx ?? station.usage?.lastCtxModel ?? null;
 	const liveKey = modelIdentityKey(live);
+	const liveProvider =
+		typeof live?.provider === "string" && live.provider.trim() !== ""
+			? live.provider.trim().toLowerCase()
+			: null;
 	if (live) {
 		const direct = extractModelWindow(live);
 		if (direct !== null) return direct;
 		const fromCatalog = liveKey
-			? lookupCatalogKey(catalog, liveKey)
-			: lookupCatalogKey(catalog, live.id);
+			? lookupCatalogKey(catalog, liveKey, liveProvider)
+			: lookupCatalogKey(catalog, live.id, liveProvider);
 		if (fromCatalog !== null) return fromCatalog;
 	}
 

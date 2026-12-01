@@ -4,6 +4,32 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [13.1.2] — 2026-12-01
+
+### Fixed
+- Clears queued steering/follow-up messages (`agent.clearAllQueues()` +
+  `session.clearQueue()`) on child `scope_return(seal|break)`, child rewind,
+  `spawnChildTicket` teardown, `scope_abandon` (`interruptChildSession`), and
+  cascade abort (`abortChildSession`), and holds queue drain across child
+  rewind (`stopAfterScopeReturn`), preventing stranded `scope_broadcast` steers
+  and nudges from resurrecting already-sealed/joined/abandoned child sessions.
+- Skips `abandonRequested` scopes in `broadcastToLedger` and re-checks live
+  deliverability inside `sendMailbox`/`activateMailbox` to close the TOCTOU
+  window between `markReady`/`requestAbandon` and `closeBroadcast()`.
+- Reparents running and ready orphan grandchildren in `spawnChildTicket`
+  `catch` and `fork-wiring` outer `.catch` (matching normal failure teardown)
+  so a crashing child scope never leaks its descendants.
+- Clears stale pre-rewind occupancy (`snapshotContextTokens: null` /
+  `root.contextTokens: null`) and refreshes `root.safeSnapshotLeafId` on
+  `commitChildRewind` and `commitRootRewind`, preventing false
+  `FORK_CONTEXT_EXCEEDED` refusals or stale-leaf inheritance after rewind.
+- Preserves an accepted `scope_return(stopLoop: true)` result in `jsTicket`
+  when a concurrent soft steer races the beat (only explicit abort overrides
+  with `JS_INTERRUPTED`), so `stopAfterScopeReturn` still fires cleanly.
+- Prevents direct provider-qualified keys (e.g. `openai-codex/gpt-6.2-sol`)
+  from borrowing another provider's `byId` window or matching across providers
+  in `sameModelIdentity`.
+
 ## [13.1.1] — 2026-12-01
 
 ### Fixed

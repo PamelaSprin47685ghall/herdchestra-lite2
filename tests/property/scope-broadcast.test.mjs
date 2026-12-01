@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTools } from "../../src/tools/catalog.mjs";
 import { createForkWiring } from "../../src/wiring/fork-wiring.mjs";
-import { createBracketLedger, registerFork, markReady } from "../../src/scope/ledger-brackets.mjs";
+import { createBracketLedger, registerFork, markReady, requestAbandon } from "../../src/scope/ledger-brackets.mjs";
 import { createToolCallLedger } from "../../src/station/domain/tool-call-ledger.mjs";
 import { deliverAgentSteer } from "../../host-omp/src/host/tickets/steer.mjs";
 
@@ -190,5 +190,76 @@ describe("scope broadcast", () => {
 		const result = await call(env, "failure", "fact");
 		expect(env.root).toEqual(["[broadcast from /] fact"]);
 		expect(result.details.result.failed).toEqual([{ scope: "/inspector.a", error: "blocked" }]);
+	});
+
+	test("excludes abandoning scopes, blocks late chained delivery after markReady, and clears child queues on close", async () => {
+		const ledger = createBracketLedger();
+		const root = [];
+		const cleared = [];
+		const ports = {};
+		let releaseFirst;
+		const firstBlocked = new Promise((resolve) => { releaseFirst = resolve; });
+		let firstEntered;
+		const entered = new Promise((resolve) => { firstEntered = resolve; });
+		const received = { active: [], abandoning: [] };
+		const station = {
+			state: { brackets: ledger },
+			toolCallLedger: createToolCallLedger(),
+			bindForkPorts(next) { Object.assign(ports, next); },
+			forkLedgerPort: () => ledger,
+			forkOwnerId: () => null,
+			forkBroadcaster: (sender, text) => ports.broadcastPort(sender, text),
+			persist: () => true,
+		};
+		const children = new Map();
+		const wiring = createForkWiring({}, {
+			spawn: async (spec, childPorts) => { children.set(spec.forkId, childPorts); },
+		});
+		wiring.bind(station, {
+			ownerSession: root,
+			createSession() {},
+			clearChildQueues: (session) => cleared.push(session),
+			sendSteer: async (session, text) => {
+				if (session === root) { root.push(text); return; }
+				if (session === received.active) {
+					if (received.active.length === 0) {
+						received.active.push(text);
+						firstEntered();
+						await firstBlocked;
+						return;
+					}
+					received.active.push(text);
+					return;
+				}
+				session.push(text);
+			},
+		});
+		registerFork(ledger, { forkId: "active", ownerId: "root", depth: 0, path: "/editor.active", occam: "work", invariant: "no zombie steer", profession: "tester", budget: {} });
+		registerFork(ledger, { forkId: "dying", ownerId: "root", depth: 0, path: "/editor.dying", occam: "work", invariant: "no steer when abandoning", profession: "tester", budget: {} });
+		ports.childSpawnPort()({ forkId: "active", path: "/editor.active" });
+		ports.childSpawnPort()({ forkId: "dying", path: "/editor.dying" });
+		children.get("active").activateBroadcast(received.active);
+		children.get("dying").activateBroadcast(received.abandoning);
+		requestAbandon(ledger, "dying", { by: "/", reason: "superseded" });
+
+		const first = ports.broadcastPort("/", "msg-1");
+		await entered;
+		// Queue a second broadcast while the first is still in flight on `active`,
+		// then mark `active` ready BEFORE releasing the first delivery.
+		const second = ports.broadcastPort("/", "msg-2");
+		markReady(ledger, "active", { ok: true, record: "done" });
+		releaseFirst();
+
+		const [res1, res2] = await Promise.all([first, second]);
+		// Abandoning scope is skipped from broadcast targets completely.
+		expect(received.abandoning).toEqual([]);
+		expect(res1.delivered).not.toContain("/editor.dying");
+		// Second chained broadcast must not be delivered after markReady.
+		expect(received.active).toEqual(["msg-1"]);
+		expect(res2.failed).toContainEqual({ scope: "/editor.active", error: "Scope closed before delivery." });
+
+		// Closing the mailbox clears any stranded host queues on that child session.
+		children.get("active").closeBroadcast();
+		expect(cleared).toEqual([received.active]);
 	});
 });

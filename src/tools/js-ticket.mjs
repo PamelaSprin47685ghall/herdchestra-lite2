@@ -580,7 +580,14 @@ export async function jsTicket(
 		beat: beat.details,
 	};
 
-	if (interrupted) {
+	// Once `scope_return` already landed `stopLoop: true`, a concurrent soft
+	// steer (e.g. a sibling `scope_broadcast`) must not overwrite the accepted
+	// return with `isError: true`, which would block `stopAfterScopeReturn`
+	// while leaving `terminatedTurn` latched and durable state already mutated.
+	// An explicit abort still wins.
+	const softSteerAfterHalt = halted && beat.details.reason === "soft";
+
+	if (interrupted && !softSteerAfterHalt) {
 		const reason = beat.details.reason ?? "explicit";
 		const text = attachPreservedJoins(
 			`${REPL_ECHO}\nbeat interrupted (${reason}) before the script finished.`,
@@ -594,7 +601,7 @@ export async function jsTicket(
 		};
 	}
 
-	if (steered) {
+	if (steered && !softSteerAfterHalt) {
 		const reason = beat.details.reason ?? "soft";
 		const text = attachPreservedJoins(
 			`${REPL_ECHO}\nbeat steered (${reason}); its work settled, but the script did not finish.`,

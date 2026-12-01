@@ -35,6 +35,24 @@ export function releaseScopeReturnRunHold(session) {
 	takeScopeReturnRunHold(session)?.();
 }
 
+/**
+ * Drop every queued steering/follow-up message on a session so a sealed,
+ * abandoned, cancelled, or rewinding child cannot be resurrected by stranded
+ * broadcasts or nudges when the host drains its queues.
+ */
+export function clearSessionQueues(session, agent = session?.agent) {
+	try {
+		agent?.clearAllQueues?.();
+	} catch (error) {
+		record("hooks", error, { phase: "clear-queues" });
+	}
+	try {
+		session?.clearQueue?.();
+	} catch (error) {
+		record("hooks", error, { phase: "clear-queues" });
+	}
+}
+
 /** Stop at the host's native terminal-result seam, after the result is accepted. */
 export function stopAfterScopeReturn(agent, session = null) {
 	if (typeof agent?.abort !== "function") return;
@@ -126,6 +144,10 @@ export function stopAfterScopeReturn(agent, session = null) {
 				if (details.scope === "root" && details.rewind === true) {
 					holdDrain();
 					holdRewindRun();
+				} else if (details.result?.sealed === true) {
+					clearSessionQueues(binding.session, agent);
+				} else if (details.result?.rewind === true) {
+					holdDrain();
 				}
 				agent.abort(TERMINAL_RESULT);
 			}

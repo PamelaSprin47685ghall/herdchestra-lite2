@@ -609,7 +609,7 @@ export class SessionStation {
 		}
 	}
 
-	noteSnapshotLeaf(_ctx) {
+	noteSnapshotLeaf(_ctx, options = null) {
 		const ledger = this.forkLedgerPort();
 		if (!ledger) return;
 		let leafId = null;
@@ -619,22 +619,31 @@ export class SessionStation {
 		} else if (typeof this.manager?.getLeafId === "function") {
 			leafId = this.manager.getLeafId() ?? null;
 		}
-		this.noteSnapshotMeta(leafId, this.measuredOccupancy());
+		this.noteSnapshotMeta(leafId, this.measuredOccupancy(), options);
 	}
 
-	noteSnapshotMeta(leafId, occupancy = null) {
+	noteSnapshotMeta(leafId, occupancy = null, options = null) {
 		const ledger = this.forkLedgerPort();
 		if (!ledger) return;
+		const clearOccupancy = options?.clearOccupancy === true;
 		const ownerId = this.forkOwnerId();
 		if (ownerId === null) {
 			updateRootMeta(ledger, {
 				...(typeof leafId === "string" && leafId !== "" ? { safeSnapshotLeafId: leafId } : {}),
-				...(Number.isFinite(occupancy) ? { contextTokens: occupancy } : {}),
+				...(Number.isFinite(occupancy)
+					? { contextTokens: occupancy }
+					: clearOccupancy
+						? { contextTokens: null }
+						: {}),
 			});
 		} else {
 			updateRecordSnapshot(ledger, ownerId, {
 				...(typeof leafId === "string" && leafId !== "" ? { safeSnapshotLeafId: leafId } : {}),
-				...(Number.isFinite(occupancy) ? { snapshotContextTokens: occupancy } : {}),
+				...(Number.isFinite(occupancy)
+					? { snapshotContextTokens: occupancy }
+					: clearOccupancy
+						? { snapshotContextTokens: null }
+						: {}),
 			});
 		}
 	}
@@ -1419,7 +1428,8 @@ export class SessionStation {
 				: false;
 		this.childOriginEntryId = null;
 		this.finishRewind({ rebaseAnchor: true });
-		this.noteSnapshotLeaf?.(ctx);
+		this.noteSnapshotLeaf?.(ctx, { clearOccupancy: true });
+		this.persistLedger?.();
 		return { rebuilt, applied };
 	}
 

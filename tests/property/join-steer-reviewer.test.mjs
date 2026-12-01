@@ -471,3 +471,63 @@ describe("reviewer-only non-blocking scope_join (JOIN_REVIEWER_ASYNC)", () => {
 		expect(res.details.code).toBe("NO_UNRECEIVED_WORK");
 	});
 });
+
+describe("accepted scope_return vs concurrent steer race in jsTicket", () => {
+	test("soft steer racing an already-accepted scope_return(stopLoop) does not flip isError to true", async () => {
+		const h = makeJoinHarness();
+		h.station.beginJsCall = () => ({ tools: ["scope_return"], state: {} });
+		const ac = new AbortController();
+
+		const res = await jsTicket(
+			h.station,
+			"frame-ret-race",
+			{ code: 'const r = await api.scope_return({ dafny: "assert ok;" }); await new Promise(() => {}); return r;' },
+			{},
+			ac.signal,
+			{
+				dispatchInnerTool: () => {
+					// Simulate a broadcast soft steer arriving right as scope_return settles.
+					setTimeout(() => ac.abort(TOOL_INTERRUPT_ABORT_REASON), 0);
+					return Promise.resolve(
+						textResult("scope_return processed.", {
+							stopLoop: true,
+							result: { sealed: true, scope: "/editor.one" },
+						}),
+					);
+				},
+			},
+		);
+
+		expect(res.isError).not.toBe(true);
+		expect(res.details.stopLoop).toBe(true);
+		expect(res.details.result).toEqual({ sealed: true, scope: "/editor.one" });
+	});
+
+	test("explicit user abort after scope_return still surfaces JS_INTERRUPTED", async () => {
+		const h = makeJoinHarness();
+		h.station.beginJsCall = () => ({ tools: ["scope_return"], state: {} });
+		const ac = new AbortController();
+
+		const res = await jsTicket(
+			h.station,
+			"frame-ret-explicit",
+			{ code: 'const r = await api.scope_return({ dafny: "assert ok;" }); await new Promise(() => {}); return r;' },
+			{},
+			ac.signal,
+			{
+				dispatchInnerTool: () => {
+					setTimeout(() => ac.abort(new Error("Interrupted by user")), 0);
+					return Promise.resolve(
+						textResult("scope_return processed.", {
+							stopLoop: true,
+							result: { sealed: true, scope: "/editor.one" },
+						}),
+					);
+				},
+			},
+		);
+
+		expect(res.isError).toBe(true);
+		expect(res.details.code).toBe("JS_INTERRUPTED");
+	});
+});

@@ -1506,6 +1506,23 @@ describe("CL-11: 多 provider 含 `/` 模型 ID 窗口隔离与 record.contextWi
 			};
 			expect(resolveContextWindow(stOther)).toBeNull();
 
+			// Direct provider `{ provider: "openai-codex", id: "gpt-6.2-sol" }` whose
+			// qualified key matches kw92's bare slash id must NOT borrow kw92/kw92lite's window.
+			const stDirectOpenAI = {
+				pricingCatalog: catalog,
+				usage: {
+					lastCtxModel: { provider: "openai-codex", id: "gpt-6.2-sol" },
+					lastUsageModelKey: "kw92/openai-codex/gpt-6.2-sol",
+				},
+				state: { baseModelKey: "kw92/openai-codex/gpt-6.2-sol" },
+				branchRecord: () => ({
+					resolvedModel: "kw92/openai-codex/gpt-6.2-sol",
+					contextWindow: 1_000_000,
+				}),
+				forkWindowPort: () => 1_000_000,
+			};
+			expect(resolveContextWindow(stDirectOpenAI)).toBeNull();
+
 			// Matching fork record.contextWindow works as fallback when forkWindowPort is absent
 			const stForkFallback = {
 				pricingCatalog: null,
@@ -1624,5 +1641,115 @@ describe("CL-12: 遥测边界 — 零 usage 占位不吞掉后续实测、pendin
 			pending: [hugePending],
 		});
 		expect(receipt.capKeys).toEqual(["scope_return"]);
+	});
+
+	test("commitChildRewind 与 commitRootRewind 同步清空共享账本中的旧高水位占用并更新 Root 快照叶", () => {
+		const catalog = makeCatalog();
+		const ledger = createBracketLedger();
+		const rootEntries = [
+			{ type: "message", id: "r1", parentId: null, message: { role: "user", content: [{ type: "text", text: "goal" }] } },
+		];
+		let rootLeaf = "r1";
+		const rootManager = {
+			getSessionId: () => "rewind-snap-test",
+			getLeafId: () => rootLeaf,
+			getBranch: () => rootEntries.slice(),
+			appendMessage(message) {
+				const id = `r${rootEntries.length + 1}`;
+				rootEntries.push({ type: "message", id, parentId: rootLeaf, message });
+				rootLeaf = id;
+				return id;
+			},
+			appendCompaction(summary, _s, firstKeptEntryId, tokensBefore, details) {
+				const id = `c${rootEntries.length + 1}`;
+				rootEntries.push({ type: "compaction", id, parentId: rootLeaf, summary, firstKeptEntryId, tokensBefore, details });
+				rootLeaf = id;
+				return id;
+			},
+			appendCustomEntry(customType, data) {
+				const id = `x${rootEntries.length + 1}`;
+				rootEntries.push({ type: "custom", id, parentId: rootLeaf, customType, data });
+				rootLeaf = id;
+				return id;
+			},
+			buildSessionContext: () => ({
+				messages: rootEntries.filter((e) => e.type === "message").map((e) => e.message),
+			}),
+		};
+		const rootHost = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: {
+				branch: () => rootEntries.slice(),
+				agent: () => ({ kind: "main" }),
+				setMessages: () => true,
+			},
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const rootStation = createTestStation(SessionStation, rootManager, rootHost, tickets, { host: () => rootHost }, catalog);
+		rootStation.bindForkPorts({ ledger, identity: null });
+		rootStation.noteSnapshotMeta("r1", 185_000);
+		expect(ledger.root.contextTokens).toBe(185_000);
+		expect(ledger.root.safeSnapshotLeafId).toBe("r1");
+
+		rootStation.state.relay.pendingRewind = { generation: 1, report: "handoff", id: "ret-1" };
+		expect(rootStation.commitRootRewind({}, { pending: rootStation.state.relay.pendingRewind, generation: 1, id: "ret-1" })).toBe(true);
+		expect(ledger.root.contextTokens).toBeNull();
+		expect(ledger.root.safeSnapshotLeafId).not.toBe("r1");
+
+		// Child rewind clears stale record.snapshotContextTokens too.
+		registerFork(ledger, {
+			forkId: "f-rw",
+			ownerId: "root",
+			depth: 0,
+			path: "/editor.rw",
+			occam: "SEQ\n  edit",
+			invariant: "clear occupancy after rewind",
+			profession: "You are an editor.",
+			budget: { edit: 2 },
+			safeSnapshotLeafId: "old-leaf",
+			snapshotContextTokens: 190_000,
+		});
+		const childEntries = [];
+		let childLeaf = null;
+		const childManager = {
+			getSessionId: () => "rewind-snap-test",
+			getLeafId: () => childLeaf,
+			getBranch: () => childEntries.slice(),
+			resetLeaf() { childEntries.length = 0; childLeaf = null; },
+			branch(id) { childLeaf = id; },
+			appendMessage(message) {
+				const id = `m${childEntries.length + 1}`;
+				childEntries.push({ type: "message", id, parentId: childLeaf, message });
+				childLeaf = id;
+				return id;
+			},
+			appendCustomEntry(customType, data) {
+				const id = `k${childEntries.length + 1}`;
+				childEntries.push({ type: "custom", id, parentId: childLeaf, customType, data });
+				childLeaf = id;
+				return id;
+			},
+			buildSessionContext: () => ({
+				messages: childEntries.filter((e) => e.type === "message").map((e) => e.message),
+			}),
+		};
+		const childHost = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: {
+				branch: () => childEntries.slice(),
+				agent: () => ({ kind: "sub", id: "fork-rw" }),
+				setMessages: () => true,
+			},
+			tools: { listSpecs: () => [{ name: "edit" }] },
+		};
+		const childStation = createTestStation(SessionStation, childManager, childHost, tickets, { host: () => childHost }, catalog);
+		childStation.bindForkPorts({ ledger, identity: { forkId: "f-rw", path: "/editor.rw", childDepth: 1 } });
+		expect(ledger.forks["f-rw"].snapshotContextTokens).toBe(190_000);
+
+		childStation.commitChildRewind({}, { birth: "You are now in the scope /editor.rw," });
+		expect(ledger.forks["f-rw"].snapshotContextTokens).toBeNull();
+		expect(ledger.forks["f-rw"].safeSnapshotLeafId).not.toBe("old-leaf");
+		expect(childEntries.some((entry) => entry.id === ledger.forks["f-rw"].safeSnapshotLeafId)).toBe(true);
 	});
 });

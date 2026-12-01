@@ -7,7 +7,12 @@ import { agentIdOf, conversationKeyOf } from "./identity-adapters.mjs";
 // bindHostForkPorts with the result.
 
 import { createBranchSession, registerOwnerUI } from "./branch-session.mjs";
-import { prepareChildContext, stopAfterScopeReturn } from "./branch-context.mjs";
+import {
+	clearSessionQueues,
+	prepareChildContext,
+	releaseScopeReturnDrain,
+	stopAfterScopeReturn,
+} from "./branch-context.mjs";
 import { childDisplayFor } from "./child-display.mjs";
 import { rememberSession, sessionFor } from "./capture.mjs";
 import { planStationBinding } from "./domain/binding.mjs";
@@ -114,6 +119,10 @@ export function resolveStationBinding(station, ctx, forkWiring, options = {}) {
 		conversationKey,
 		ownerSession: owner,
 		sendSteer: deliverAgentSteer,
+		clearChildQueues: (session) => {
+			clearSessionQueues(session, session?.agent);
+			releaseScopeReturnDrain(session);
+		},
 		prepareChild,
 		createSession,
 		abortChild: options.abortChild ?? null,

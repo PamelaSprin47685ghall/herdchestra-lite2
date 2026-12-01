@@ -7,6 +7,7 @@
 
 import {
 	bindAgent,
+	notifyWaiters,
 	outcomeOf,
 	pulse,
 	registerLiveInterrupt,
@@ -262,6 +263,9 @@ export async function spawnChildTicket(spec, ports) {
 				throw new Error("child rewind requested without a rewindable branch manager");
 			}
 			await session.settleInFlightMessagePersistence?.();
+			// Drop stale pre-rewind steers/nudges and release the rewind drain
+			// hold before rebuilding and prompting the reborn generation.
+			ports.clearChildQueues?.(session);
 			// The station rewrites its own branch: reset the leaf (dropping the
 			// inherited upscope prefix cache), retain only the exact birth message,
 			// rebuild the projection, hand it through the declared capability, and
@@ -390,12 +394,6 @@ export async function spawnChildTicket(spec, ports) {
 		}
 		const finalBracket = forkOf(ledger, spec.forkId);
 		const wasAbandoned = finalBracket?.abandonRequested === true;
-		if ((failed || unpublished) && finalBracket?.status === "running") {
-			const receiver = liveReceiverOf(ledger, finalBracket.ownerId ?? "root");
-			if (receiver && receiver !== spec.forkId) {
-				reparentOrphans(ledger, spec.forkId, receiver);
-			}
-		}
 		writeOutcome(frozenRecord(text, failed, reason, finalBracket, wasAbandoned));
 		return finish();
 	} catch (error) {
@@ -407,6 +405,7 @@ export async function spawnChildTicket(spec, ports) {
 		return finish();
 	} finally {
 		ports.closeBroadcast?.();
+		if (session) ports.clearChildQueues?.(session);
 		unregisterRunning?.();
 		unregisterLiveInterrupt(registry, spec.forkId);
 		detachTermination?.();
@@ -420,7 +419,17 @@ export async function spawnChildTicket(spec, ports) {
 
 	function finish() {
 		detach();
+		const bracketBefore = forkOf(ledger, spec.forkId);
+		const shouldReparent =
+			(failed || unpublished) && bracketBefore?.status === "running";
+		const receiver = shouldReparent
+			? liveReceiverOf(ledger, bracketBefore.ownerId ?? "root")
+			: null;
 		pulse(registry, ledger, spec.forkId, outcomeOf(registry, spec.forkId));
+		if (shouldReparent && receiver && receiver !== spec.forkId) {
+			reparentOrphans(ledger, spec.forkId, receiver);
+			notifyWaiters(registry);
+		}
 		ports.persistLedger?.();
 		return { ok: true, failed, reason };
 	}

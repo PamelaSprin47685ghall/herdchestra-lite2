@@ -16,9 +16,19 @@ import { forkOf } from "../../src/scope/ledger-charge.mjs";
 import {
 	createBracketLedger,
 	markReady,
+	openChildren,
 	readyChildren,
 	registerFork,
 } from "../../src/scope/ledger-brackets.mjs";
+import {
+	clearSessionQueues,
+	stopAfterScopeReturn,
+} from "../../host-omp/src/host/branch-context.mjs";
+import { TERMINAL_RESULT } from "../../host-omp/src/host/process-symbols.mjs";
+import {
+	abortChildSession,
+	interruptChildSession,
+} from "../../host-omp/src/host/user-abort.mjs";
 import {
 	BEAT_CLOSED,
 	BEAT_NO_MORE_WAITS,
@@ -446,6 +456,140 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		const outcome = outcomeOf(registry, "f-tools");
 		expect(outcome?.failed).toBe(false);
 		expect(outcome?.record).toBe("");
+	});
+
+	test("PM-2d: spawnChildTicket 异常崩溃时仍将旗下 running/ready 孙 scope reparent 给父级并清空子队列", async () => {
+		const registry = createForkRegistry();
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "m1",
+			ownerId: "root",
+			depth: 0,
+			path: "/manager.mid",
+			occam: "SEQ\n  fork children",
+			invariant: "orphans must be reparented on crash",
+			profession: "You are a manager.",
+			budget: {},
+		});
+		registerFork(ledger, {
+			forkId: "g-ready",
+			ownerId: "m1",
+			depth: 1,
+			path: "/manager.mid/editor.done",
+			occam: "SEQ\n  edit",
+			invariant: "survives parent crash",
+			profession: "You are an editor.",
+			budget: { edit: 1 },
+		});
+		registerFork(ledger, {
+			forkId: "g-run",
+			ownerId: "m1",
+			depth: 1,
+			path: "/manager.mid/editor.live",
+			occam: "SEQ\n  edit",
+			invariant: "survives parent crash",
+			profession: "You are an editor.",
+			budget: { edit: 1 },
+		});
+		markReady(ledger, "g-ready", { ok: true, record: "grandchild done" });
+
+		const cleared = [];
+		const session = {
+			agent: { id: "agent-mid", state: { messages: [], stopReason: "stop" } },
+			async prompt() {
+				throw new Error("provider crashed mid-turn");
+			},
+			async settleInFlightMessagePersistence() {},
+		};
+		const result = await spawnChildTicket(
+			{
+				forkId: "m1",
+				path: "/manager.mid",
+				upscopePath: "/",
+				callerPath: "/",
+				childDepth: 1,
+				occam: "SEQ\n  fork children",
+				receipt: "You are now in the scope /manager.mid,",
+			},
+			{
+				registry,
+				ledger,
+				clearChildQueues: (s) => cleared.push(s),
+				createSession: async () => ({ ok: true, session, originEntryId: "e0" }),
+				prepareChild: () => ({
+					station: {
+						manager: { getBranch: () => [], getLeafId: () => "e0" },
+						adoptChildBranch() {},
+						seedCapKeys() {},
+						measuredOccupancy: () => 0,
+					},
+					ctx: {},
+				}),
+			},
+		);
+		expect(result.failed).toBe(true);
+		expect(outcomeOf(registry, "m1")?.failed).toBe(true);
+		// Parent's ready queue receives crashed child first, then reparented ready grandchild; running grandchild is now owned by root.
+		expect(ledger.queues.root).toEqual(["m1", "g-ready"]);
+		expect(readyChildren(ledger, "root").sort()).toEqual(["g-ready", "m1"]);
+		expect(openChildren(ledger, "root")).toEqual(["g-run"]);
+		expect(forkOf(ledger, "g-run")?.ownerId).toBe("root");
+		expect(forkOf(ledger, "g-ready")?.ownerId).toBe("root");
+		expect(cleared).toContain(session);
+	});
+
+	test("PM-2e: stopAfterScopeReturn、interruptChildSession 与 abortChildSession 在封口/rewind/中止前清空残余队列防止僵尸唤醒", () => {
+		const events = [];
+		const agent = {
+			isAborting: false,
+			clearAllQueues() { events.push("agent.clearAllQueues"); },
+			abort(reason) { events.push(["agent.abort", reason]); },
+		};
+		const session = {
+			agent,
+			clearQueue() { events.push("session.clearQueue"); },
+			withQueueDrainPaused(fn) {
+				events.push("holdDrain.start");
+				return Promise.resolve(fn()).finally(() => events.push("holdDrain.end"));
+			},
+			abort() { events.push("session.abort"); return Promise.resolve(); },
+		};
+		const detach = stopAfterScopeReturn(agent, session);
+
+		// Child seal clears queues BEFORE TERMINAL_RESULT abort so stranded broadcasts cannot resurrect it.
+		agent.afterToolCall({
+			isError: false,
+			result: { details: { stopLoop: true, result: { sealed: true } } },
+		});
+		expect(events).toEqual([
+			"agent.clearAllQueues",
+			"session.clearQueue",
+			["agent.abort", TERMINAL_RESULT],
+		]);
+
+		// Child rewind pauses queue drain before abort so stranded steers cannot race commitChildRewind.
+		events.length = 0;
+		agent.afterToolCall({
+			isError: false,
+			result: { details: { stopLoop: true, result: { rewind: true, generation: 1 } } },
+		});
+		expect(events).toEqual(["holdDrain.start", ["agent.abort", TERMINAL_RESULT]]);
+
+		// interruptChildSession (scope_abandon) and abortChildSession (cascade) clear queues before aborting.
+		events.length = 0;
+		interruptChildSession(session);
+		expect(events[0]).toBe("agent.clearAllQueues");
+		expect(events[1]).toBe("session.clearQueue");
+		expect(events[2][0]).toBe("agent.abort");
+
+		events.length = 0;
+		abortChildSession(session);
+		expect(events[0]).toBe("agent.clearAllQueues");
+		expect(events[1]).toBe("session.clearQueue");
+		expect(events[2][0]).toBe("agent.abort");
+
+		clearSessionQueues(session);
+		detach();
 	});
 
 	test("PM-3: occam、reviewer、Golden workflow 与 clean-room workspace.clean 提示词与协议契约", () => {

@@ -205,6 +205,8 @@ export function commitRootRewind(station, ctx, plan = null) {
 		pendingRewind: null,
 	};
 	finishRewind(station, { rebaseAnchor: false });
+	station.noteSnapshotLeaf?.(ctx, { clearOccupancy: true });
+	station.persist?.();
 	if (manager && typeof manager.buildSessionContext === "function") {
 		try {
 			const rebuilt = station.contextMessages();

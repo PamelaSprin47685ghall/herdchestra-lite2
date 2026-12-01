@@ -11,7 +11,7 @@
  * activation layer only registers it.
  */
 
-import { releaseScopeReturnDrain } from "./branch-context.mjs";
+import { clearSessionQueues, releaseScopeReturnDrain } from "./branch-context.mjs";
 import { registerUserAbortListener } from "./capture.mjs";
 import { record } from "./diagnostics.mjs";
 import {
@@ -29,6 +29,8 @@ import {
  */
 export function interruptChildSession(session) {
 	if (!session) return;
+	clearSessionQueues(session, session?.agent);
+	releaseScopeReturnDrain(session);
 	try {
 		session?.agent?.abort?.(ABANDON_ABORT_REASON);
 	} catch (error) {
@@ -56,6 +58,8 @@ export function interruptChildSession(session) {
  */
 export function abortChildSession(session) {
 	if (!session) return;
+	clearSessionQueues(session, session?.agent);
+	releaseScopeReturnDrain(session);
 	try {
 		session?.agent?.abort?.(CASCADE_ABORT_REASON);
 	} catch (error) {

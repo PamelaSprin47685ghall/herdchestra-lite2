@@ -131,7 +131,12 @@ function addEntry(target, provider, raw) {
 	const id = asNonEmptyString(entry.id ?? entry.modelId ?? entry.name);
 	if (!id) return;
 	const providerName = asNonEmptyString(entry.provider ?? provider) ?? "unknown";
-	const fullId = id.includes("/") ? id : `${providerName}/${id}`;
+	const fullId =
+		providerName !== "unknown" && !id.startsWith(`${providerName}/`)
+			? `${providerName}/${id}`
+			: id.includes("/")
+				? id
+				: `${providerName}/${id}`;
 	const model = Object.freeze({
 		id,
 		provider: providerName,
@@ -139,7 +144,11 @@ function addEntry(target, provider, raw) {
 		label: asNonEmptyString(entry.label) ?? id,
 		cost: Object.freeze(normalizeCost(entry.cost ?? entry.pricing)),
 		contextWindow: asPositiveNumber(
-			entry.contextWindow ?? entry.context_window,
+			entry.contextWindow ??
+				entry.context_window ??
+				entry.maxContextTokens ??
+				entry.maxInputTokens ??
+				entry.limits?.context,
 		),
 	});
 	target.byFullId.set(fullId, model);

@@ -213,6 +213,19 @@ function wrapWriteTools(agent) {
 	for (const tool of tools) wrapWriteTool(tool);
 }
 
+function projectionForAdmission(station, ctx) {
+	if (typeof station.admittedProjection === "function") {
+		return station.admittedProjection(ctx);
+	}
+	if (typeof station.peekProjection === "function") {
+		return station.peekProjection(ctx);
+	}
+	if (typeof station.projectionFor === "function") {
+		return station.projectionFor(ctx);
+	}
+	return null;
+}
+
 function resolveStation(getEngine, ctx) {
 	try {
 		const engine = getEngine?.();
@@ -282,12 +295,7 @@ function wrapDirectTool(tool, getEngine) {
 				{ tool: name },
 			);
 		}
-		const projection =
-			typeof station.peekProjection === "function"
-				? station.peekProjection(ctx)
-				: typeof station.projectionFor === "function"
-					? station.projectionFor(ctx)
-					: null;
+		const projection = projectionForAdmission(station, ctx);
 		const allowed = admissionAllowed(name, args, projection);
 		if (!allowed) {
 			return errorToolResult(
@@ -365,12 +373,7 @@ function wrapControlTool(tool, getEngine) {
 				{ tool: name },
 			);
 		}
-		const projection =
-			typeof station.peekProjection === "function"
-				? station.peekProjection(ctx)
-				: typeof station.projectionFor === "function"
-					? station.projectionFor(ctx)
-					: null;
+		const projection = projectionForAdmission(station, ctx);
 		const allowed = admissionAllowed(name, args, projection);
 		if (!allowed) {
 			return errorToolResult(
@@ -536,12 +539,7 @@ export function createToolGateway(getEngine = () => null) {
 		// other name must be bound in the projection.
 		const station = resolveStation(getEngine, ctx);
 		if (station) {
-			const projection =
-				typeof station.peekProjection === "function"
-					? station.peekProjection(ctx)
-					: typeof station.projectionFor === "function"
-						? station.projectionFor(ctx)
-						: null;
+			const projection = projectionForAdmission(station, ctx);
 			if (!admissionAllowed(name, args, projection)) {
 				throw new Error(
 					managerDenialText(name, args, projection) ??

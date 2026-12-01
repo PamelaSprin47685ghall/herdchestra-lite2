@@ -308,6 +308,7 @@ export class SessionStation {
 		this.setChildOutcome = null;
 		this.forkReports = new Map();
 		this.selfForkId = null;
+		this.childOriginEntryId = undefined;
 		// The printed-tree baseline and the receipt bookkeeping: one value each.
 		this.baseline = createDirectoryBaseline();
 		this.projection = createProjectionState();
@@ -424,6 +425,7 @@ export class SessionStation {
 	/** Replace the whole capability bundle; one injection point, no slot patching. */
 	bindFork(fork) {
 		if (!fork) return this.fork;
+		const wasChild = this.forkOwnerId() !== null;
 		this.fork = fork;
 		if (fork.ledger) {
 			this.brackets = fork.ledger;
@@ -431,6 +433,9 @@ export class SessionStation {
 		}
 		this.forkWaitPort = () => ({ registry: fork.registry, ledger: fork.ledger });
 		this.setChildOutcome = fork.setChildOutcome;
+		if (!wasChild && this.forkOwnerId() !== null) {
+			this.syncChildUsageBaseline();
+		}
 		return { registry: fork.registry, ledger: fork.ledger, identity: fork.identity };
 	}
 
@@ -461,6 +466,7 @@ export class SessionStation {
 		// A test double may borrow this method without running the constructor;
 		// the unbound bundle answers every capability a missing one must answer.
 		const current = this.fork ?? createUnboundForkContext();
+		const wasChild = current.ownerId !== null;
 		this.fork = current;
 		// An absent argument means "keep what this bundle already says". Only an
 		// explicit value replaces a stage fact, so the host stage may re-enter
@@ -502,11 +508,40 @@ export class SessionStation {
 		}
 		this.forkWaitPort = () => ({ registry: nextFork.registry, ledger: nextFork.ledger });
 		this.setChildOutcome = nextFork.setChildOutcome;
+		if (!wasChild && nextFork.ownerId !== null) {
+			this.syncChildUsageBaseline();
+		}
 		return {
 			registry: this.fork.registry,
 			ledger: this.fork.ledger,
 			identity: this.fork.identity,
 		};
+	}
+
+	/**
+	 * Anchor a child scope's usage watermark and Zeno birth baseline strictly
+	 * at its own fork boundary (`originEntryId` / birth receipt), never
+	 * inheriting an upscope's earlier turn-1 baseline.
+	 */
+	syncChildUsageBaseline(options = {}) {
+		const ownerId = this.forkOwnerId();
+		if (ownerId === null) return false;
+		if (typeof this.usage?.restoreChildBranch !== "function") return false;
+		const record = this.branchRecord();
+		const names = [record?.path, record?.scopeId, ownerId].filter(
+			(name) => typeof name === "string" && name !== "",
+		);
+		const scopeMarkers = names.map((name) => `You are now in the scope ${name},`);
+		const originEntryId =
+			options.originEntryId !== undefined
+				? options.originEntryId
+				: (this.childOriginEntryId ?? null);
+		this.usage.restoreChildBranch(this.manager, {
+			originEntryId,
+			scopeMarkers,
+			birthContextTokens: record?.birthContextTokens ?? null,
+		});
+		return true;
 	}
 
 	// -- Usage ledger ---------------------------------------------------------
@@ -796,9 +831,9 @@ export class SessionStation {
 	}
 
 	/** True when the next request must enter CONTEXT_LIMIT (>50% of active window). */
-	contextNudgeArmed(ctx = null) {
+	contextNudgeArmed(ctx = null, messages = null) {
 		if (typeof this.usage?.isContextLimitArmed === "function") {
-			return this.usage.isContextLimitArmed(ctx);
+			return this.usage.isContextLimitArmed(ctx, messages);
 		}
 		return this.usage?.contextNudge === true;
 	}
@@ -829,7 +864,7 @@ export class SessionStation {
 	 * The raw point-in-time facts a projection needs. One gatherer for the
 	 * probe, the cache signature and the vm binding, so the three cannot drift.
 	 */
-	capabilitySnapshot(ctx) {
+	capabilitySnapshot(ctx, options = null) {
 		const ledger = this.forkLedgerPort();
 		const ownerId = this.forkOwnerId();
 		const record = this.branchRecord();
@@ -858,6 +893,7 @@ export class SessionStation {
 			if (typeof spec?.name === "string" && spec.name !== "") hostToolNames.push(spec.name);
 		}
 		const readOnly = this.policy(ctx) === READ_ONLY_SUBAGENT;
+		const messages = Array.isArray(options?.messages) ? options.messages : null;
 		return {
 			isChild,
 			autopilot: this.state?.relay?.goal === true,
@@ -866,7 +902,7 @@ export class SessionStation {
 			featureScope: this.state?.features?.scope ?? "hard",
 			unreceived: ledger ? unreceivedChildren(ledger, ownerId ?? "root").length : 0,
 			canStop: this.state?.relay?.canStop === true,
-			contextOverHalf: this.contextNudgeArmed(ctx),
+			contextOverHalf: this.contextNudgeArmed(ctx, messages),
 			abandoned,
 			remaining: forkRemaining(record),
 			selfPath,
@@ -968,7 +1004,7 @@ export class SessionStation {
 	/** The frozen projection for this beat. */
 	projectionFor(ctx, options) {
 		const stage = options?.stage !== false;
-		const snapshot = this.capabilitySnapshot(ctx);
+		const snapshot = this.capabilitySnapshot(ctx, options);
 		// One projection, one call site (`domain/projection.mjs`); the printed
 		// directory snapshot is staged there so the receipt cannot re-derive it.
 		const projection = project(snapshot);
@@ -977,17 +1013,37 @@ export class SessionStation {
 	}
 
 	/**
-	 * The same projection without advancing the printed-tree baseline. A direct
-	 * host-tool call reads availability from here: it is a probe answer, not a
-	 * turn boundary, so it must not stage directory metadata.
+	 * The same projection without advancing the printed-tree baseline. Used for
+	 * live next-turn checks (`capSignature`) that must observe mode changes
+	 * without staging directory metadata.
 	 */
-	peekProjection(ctx) {
-		return this.projectionFor(ctx, { stage: false });
+	peekProjection(ctx, options) {
+		return this.projectionFor(ctx, { ...(options ?? {}), stage: false });
+	}
+
+	/**
+	 * The capability projection that governs tool admission during the active
+	 * turn: honors the frozen `turnProjection` promised by this turn's probe so
+	 * a mid-turn occupancy crossing never revokes a tool the probe just bound,
+	 * while still allowing `ABANDONED` to override immediately. Never stages
+	 * directory metadata.
+	 */
+	admittedProjection(ctx) {
+		const live = this.peekProjection(ctx);
+		const frozen = this.turnProjection;
+		if (!frozen) return live;
+		if (live.mode === "ABANDONED" && frozen.mode !== "ABANDONED") return live;
+		return Object.freeze({
+			...live,
+			mode: frozen.mode,
+			tools: frozen.tools,
+			signature: frozen.signature,
+		});
 	}
 
 	/** The cache signature only; no staging. */
-	capSignature(ctx) {
-		return this.peekProjection(ctx).signature;
+	capSignature(ctx, options) {
+		return this.peekProjection(ctx, options).signature;
 	}
 
 	/**
@@ -1117,6 +1173,9 @@ export class SessionStation {
 		const ownerId =
 			this.forkOwnerId();
 		const projection = this.projectionFor(ctx);
+		const canRewindFn = this.host?.session?.canRewindRoot;
+		const canRewindRoot =
+			typeof canRewindFn === "function" ? canRewindFn(ctx) === true : true;
 		const decision = nudgeDecision({
 			hasToolCalls: toolCalls(message).length > 0,
 			ledger,
@@ -1125,6 +1184,7 @@ export class SessionStation {
 			unreceived: projection.state?.unreceived ?? 0,
 			relay: this.state?.relay ?? null,
 			abandoned: projection.state?.abandoned ?? null,
+			canRewindRoot,
 		});
 		if (decision.kind === "none") return;
 		// A steer the host refuses was never delivered, so it must not spend the
@@ -1288,12 +1348,18 @@ export class SessionStation {
 	}
 
 	/** Decide once, from the branch the child was created on, whether it may rewind. */
-	adoptChildBranch(manager, rewindable) {
+	adoptChildBranch(manager, rewindable, originEntryId = undefined) {
 		const state = this.rewindState();
 		state.childAvailable =
 			rewindable === true &&
 			typeof manager?.branch === "function" &&
 			typeof manager?.resetLeaf === "function";
+		if (originEntryId !== undefined) {
+			this.childOriginEntryId = originEntryId;
+			if (this.forkOwnerId() !== null && this.usage?.baselineSeeded !== false) {
+				this.syncChildUsageBaseline({ originEntryId });
+			}
+		}
 		return state.childAvailable;
 	}
 
@@ -1317,18 +1383,27 @@ export class SessionStation {
 	/**
 	 * Rewrite the live branch for a child rewind.
 	 *
+	 * Drops the inherited upscope prefix cache and prior generation turns via
+	 * `resetLeaf()`, then retains only the scope's exact birth message (`plan.birth`).
+	 * The spawn ticket then sends the returned generation report as the next prompt.
+	 *
 	 * The spawn ticket waits for in-flight persistence, then asks for this; it
 	 * never resets a leaf, branches a manager or writes a host message list
-	 * itself. `originEntryId === null` means "the branch had no origin": the
-	 * leaf is reset instead of moved.
+	 * itself.
 	 */
 	commitChildRewind(ctx, plan = {}) {
 		const manager = this.manager ?? null;
 		if (!manager) return false;
-		if (plan.originEntryId === null || plan.originEntryId === undefined) {
-			manager.resetLeaf();
-		} else {
-			manager.branch(plan.originEntryId);
+		manager.resetLeaf();
+		const birthText = typeof plan.birth === "string" ? plan.birth.trim() : "";
+		if (birthText !== "" && typeof manager.appendMessage === "function") {
+			manager.appendMessage({
+				role: "user",
+				content: [{ type: "text", text: plan.birth }],
+				attribution: "agent",
+				synthetic: true,
+				timestamp: Date.now(),
+			});
 		}
 		const rebuilt =
 			typeof manager.buildSessionContext === "function"
@@ -1342,7 +1417,9 @@ export class SessionStation {
 			Array.isArray(rebuilt) && typeof setOnHost === "function"
 				? setOnHost(ctx, rebuilt) === true
 				: false;
+		this.childOriginEntryId = null;
 		this.finishRewind({ rebaseAnchor: true });
+		this.noteSnapshotLeaf?.(ctx);
 		return { rebuilt, applied };
 	}
 
@@ -1732,8 +1809,8 @@ export class SessionStation {
 	 * The receipt carries `capSig`, the exact signature the probe was rendered
 	 * from; `receiptMatches` compares it instead of the retired mode booleans.
 	 */
-	skillReceipt(ctx) {
-		const projection = this.projectionFor(ctx);
+	skillReceipt(ctx, options = null) {
+		const projection = this.projectionFor(ctx, options);
 		this.freezeTurnProjection?.(projection);
 		// The kernel advances the printed tool set and renders the receipt; the
 		// directory snapshot it printed is staged as the next baseline candidate,

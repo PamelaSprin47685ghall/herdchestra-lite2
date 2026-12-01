@@ -88,10 +88,10 @@ function managesRequest(station, ctx) {
  * queued request id, the tool names and the whole printed `state`, so it
  * changes whenever a probe byte would change — `remaining` included.
  */
-function receiptMatches(station, message, ctx) {
+function receiptMatches(station, message, ctx, options = null) {
 	if (message?.herdSkill !== true) return false;
 	if (typeof message.capSig !== "string" || message.capSig === "") return false;
-	return message.capSig === station.capSignature(ctx);
+	return message.capSig === station.capSignature(ctx, options);
 }
 
 function prepareRequest(station, ctx, previous, history) {
@@ -101,31 +101,33 @@ function prepareRequest(station, ctx, previous, history) {
 	// request, not a half-updated state.
 	const contextMessages = station.contextMessages();
 	station.noteHostBoundary(contextMessages);
+	const hasPending = Array.isArray(history?.pending) && history.pending.length > 0;
+	const live = history
+		? [...(history.prefix ?? []), ...(history.pending ?? [])]
+		: contextMessages;
 	if (ownerIdOf(station) === null) {
-		const live = history
-			? [...(history.prefix ?? []), ...(history.pending ?? [])]
-			: contextMessages;
 		syncRootUserPrompts(station, live);
 	}
+	const projectionOptions = hasPending ? { messages: live } : null;
 	station.observeActualModel(ctx);
 	station.noteSnapshotLeaf?.(ctx);
 	const restore = station.tickets?.restoreScopedModel;
 	const req = restore && station.state.modelRecovery && station.takePendingModelSwitch(ctx);
 	const receipt = (message) => {
-		if (receiptMatches(station, message, ctx)) {
-			station.freezeTurnProjection?.(station.projectionFor(ctx));
+		if (receiptMatches(station, message, ctx, projectionOptions)) {
+			station.freezeTurnProjection?.(station.projectionFor(ctx, projectionOptions));
 			return message;
 		}
-		return station.skillReceipt(ctx);
+		return station.skillReceipt(ctx, projectionOptions);
 	};
 	// `skillReceipt` builds the receipt synchronously before dispatch; when a
 	// committed receipt still matches, freeze the current projection as well so
 	// `beginJsCall` keeps the exact `{ mode, tools, signature }` the probe shows.
 	const next = req
 		? null
-		: receiptMatches(station, previous, ctx)
-			? (station.freezeTurnProjection?.(station.projectionFor(ctx)), previous)
-			: station.skillReceipt(ctx);
+		: receiptMatches(station, previous, ctx, projectionOptions)
+			? (station.freezeTurnProjection?.(station.projectionFor(ctx, projectionOptions)), previous)
+			: station.skillReceipt(ctx, projectionOptions);
 	// Tail position: the restore ticket.
 	if (req) return restore(station, ctx, req, previous, receipt);
 	return next;
@@ -305,6 +307,19 @@ function onSessionStop(station, ctx, evidence = null) {
 		);
 	}
 	if (projection.mode === "CONTEXT_LIMIT") {
+		if (ownerId !== null && ledger) {
+			const self = forkOf(ledger, ownerId);
+			if (!self || self.status !== RUNNING || !takeReturnNudge(self)) {
+				return undefined;
+			}
+		} else if (
+			ownerId === null &&
+			unreceived > 0 &&
+			typeof station.host?.session?.canRewindRoot === "function" &&
+			station.host.session.canRewindRoot(ctx) === false
+		) {
+			return undefined;
+		}
 		return continueFeedback(
 			stopNudge(projection.mode, { unreceived }),
 		);

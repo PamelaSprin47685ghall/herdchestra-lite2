@@ -15,12 +15,25 @@ import {
 	validContextWindow,
 	validOccupancy,
 } from "../../src/scope/context-nudge.mjs";
+import { createBracketLedger, markReady, registerFork } from "../../src/scope/ledger-brackets.mjs";
+import { MAX_RETURN_NUDGES, returnNudgesOf } from "../../src/scope/return-nudge.mjs";
 import { createState } from "../../src/scope/state.mjs";
 import { deserializeState, serializeState } from "../../src/scope/state-codec.mjs";
 import { createUsageLedger } from "../../src/scope/usage-ledger.mjs";
+import { projectCapabilities } from "../../src/station/domain/capabilities.mjs";
 import { extractModelWindow, resolveContextWindow } from "../../src/station/domain/context.mjs";
+import { formatRebornPrompt, RETURN_OATH_KEY, RETURN_OATH_VALUE } from "../../src/station/domain/handoff.mjs";
 import { modelKeyOf, observeActualModel } from "../../src/station/models.mjs";
+import { nudgeDecision } from "../../src/station/nudge.mjs";
 import { SessionStation } from "../../src/station/station.mjs";
+import { createForkRegistry } from "../../src/scope/fork-registry.mjs";
+import { spawnChildTicket } from "../../src/tools/spawn-ticket.mjs";
+import { broadcastTicket } from "../../src/tools/tickets.mjs";
+import { confiscateContext, createToolGateway } from "../../host-omp/src/host/tool-confiscation.mjs";
+import { loadPricingCatalog } from "../../host-omp/src/host/pricing/ingest.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createTestStation } from "../helpers/station-ports.mjs";
 
 const MODELS = {
@@ -703,5 +716,913 @@ describe("CL-6: SessionStation 端到端集成 — 200k 继承者空间、1M 切
 		restarted.onSessionCompact(ctx);
 		expect(restarted.usage.baselineTokens).toBeNull();
 		expect(restarted.projectionFor(ctx).mode).toBe("ROOT_MANUAL");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-7: Child birth baseline isolation & child rewind (Defects 1 & 2)
+// ---------------------------------------------------------------------------
+describe("CL-7: 子 scope 出生基线隔离与 child rewind 防死循环", () => {
+	test("子 scope 不继承 Root 首轮基线，Turn 0 不误死，首轮实测后按芝诺中点触发，rewind 后恢复出生基线不死循环", () => {
+		const catalog = makeCatalog();
+		const rootState = createState();
+		rootState.contextBaselineTokens = 10_000;
+
+		const rootMsg1 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 10_000, output: 1_000 },
+			content: [{ type: "text", text: "root turn 1" }],
+		};
+		const rootMsg2 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 118_000, output: 2_000 },
+			content: [{ type: "text", text: "root turn 2" }],
+		};
+		const originEntryId = "e-root-2";
+		let branch = [
+			{ type: "message", id: "e-root-1", message: rootMsg1 },
+			{
+				type: "custom",
+				id: "e-state-1",
+				customType: "scope.state",
+				data: { version: 3, kind: "checkpoint", state: serializeState(rootState) },
+			},
+			{ type: "message", id: originEntryId, message: rootMsg2 },
+		];
+		let leafId = originEntryId;
+
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => leafId,
+			branch: (id) => {
+				const idx = branch.findIndex((entry) => entry.id === id);
+				if (idx < 0) throw new Error(`missing ${id}`);
+				branch = branch.slice(0, idx + 1);
+				leafId = id;
+			},
+			resetLeaf: () => {
+				branch = [];
+				leafId = null;
+			},
+			buildSessionContext: () => ({
+				messages: branch.filter((e) => e.type === "message").map((e) => e.message),
+			}),
+			appendMessage: (message) => {
+				const id = `e-msg-${branch.length}`;
+				branch.push({ type: "message", id, message });
+				leafId = id;
+				return id;
+			},
+			appendCustomEntry: (customType, data) => {
+				const id = `e-custom-${branch.length}`;
+				branch.push({ type: "custom", id, customType, data });
+				leafId = id;
+				return id;
+			},
+		};
+
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "f-child",
+			scopeId: "editor.a",
+			path: "/editor.a",
+			ownerId: "root",
+			depth: 0,
+			occam: "SEQ\n  edit",
+			invariant: "keep tests green",
+			budget: { read: 5, edit: 5 },
+			birthContextTokens: 120_000,
+			contextWindow: 200_000,
+			resolvedModel: "anthropic/claude-sonnet-4-6",
+		});
+
+		let activeModel = MODELS.claude200k;
+		const host = {
+			model: { of: () => activeModel, thinkingOf: () => null },
+			session: {
+				branch: () => branch,
+				agent: () => ({ kind: "subagent", id: "fork-agent-1" }),
+				setMessages: () => true,
+			},
+			tools: { listSpecs: () => [{ name: "read" }, { name: "edit" }] },
+		};
+		const ctx = {};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+
+		// 1. Construct child station on inherited branch (constructor runs before identity bind)
+		const child = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		// Attach child fork identity (just like StationRegistry.attachStationPorts does)
+		child.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-child", path: "/editor.a", childDepth: 1, ledger },
+		});
+		child.adoptChildBranch(manager, true, originEntryId);
+		observeActualModel(child, ctx);
+
+		// Child must NOT inherit Root's 10k baseline! Must seed at 120k (Zeno midpoint 160k).
+		expect(child.usage.baselineTokens).toBe(120_000);
+		expect(child.usage.baselineSeeded).toBe(true);
+
+		// 2. Append child birth receipt (~6k chars ≈ 1.8k tokens -> occupancy ~121.8k <= 160k)
+		const birthMsg = {
+			role: "user",
+			content: [{ type: "text", text: `You are now in the scope /editor.a, role editor.\n${"x".repeat(6000)}` }],
+		};
+		branch.push({ type: "message", id: "e-child-birth", message: birthMsg });
+		leafId = "e-child-birth";
+		child.clearContextCache();
+
+		// Turn 0 MUST NOT be DOA in CONTEXT_LIMIT!
+		const turn0 = child.projectionFor(ctx);
+		expect(turn0.mode).toBe("SUBSCOPE");
+		expect(turn0.tools).toContain("edit");
+
+		// 3. Child Turn 1 provider reply arrives at 123k -> replaces tentative seed once & locks
+		const childMsg1 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 123_000, output: 1_000 },
+			content: [{ type: "text", text: "turn 1" }],
+		};
+		branch.push({ type: "message", id: "e-child-1", message: childMsg1 });
+		leafId = "e-child-1";
+		child.clearContextCache();
+		child.onUsageMessage(childMsg1, ctx);
+		expect(child.usage.baselineTokens).toBe(123_000);
+		expect(child.usage.baselineSeeded).toBe(false);
+		expect(child.projectionFor(ctx).mode).toBe("SUBSCOPE");
+
+		// 4. Child Turn 2 crosses Zeno midpoint (123k + (200k-123k)/2 = 161.5k) -> CONTEXT_LIMIT
+		const childMsg2 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 160_000, output: 2_000 },
+			content: [{ type: "text", text: "turn 2" }],
+		};
+		branch.push({ type: "message", id: "e-child-2", message: childMsg2 });
+		leafId = "e-child-2";
+		child.clearContextCache();
+		child.onUsageMessage(childMsg2, ctx);
+		expect(child.usage.baselineTokens).toBe(123_000); // never ratchets up
+		expect(child.projectionFor(ctx).mode).toBe("CONTEXT_LIMIT");
+		expect(child.projectionFor(ctx).tools).toEqual(["scope_return"]);
+
+		// 5. Child rewinds via scope_return(continue) -> drops ALL inherited upscope prefix,
+		//    retaining ONLY the exact birth message (report follows as the next prompt).
+		const birthText = birthMsg.content[0].text;
+		const rewound = child.commitChildRewind(ctx, { birth: birthText });
+		expect(rewound.rebuilt).toHaveLength(1);
+		expect(rewound.rebuilt[0].role).toBe("user");
+		expect(rewound.rebuilt[0].content[0].text).toBe(birthText);
+		// Inherited upscope messages are completely gone and watermark/baseline are cleared.
+		expect(branch.filter((e) => e.type === "message")).toHaveLength(1);
+		expect(child.usage.baselineTokens).toBeNull();
+		expect(child.usage.lastTotalInput).toBeNull();
+		expect(child.usage.baselineSeeded).toBe(false);
+
+		// Reloading a freshly rewound child (ownStart === 0) must NOT resurrect pre-rewind 120k baseline
+		const reloadedFreshRewound = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		reloadedFreshRewound.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-child", path: "/editor.a", childDepth: 1, ledger },
+		});
+		expect(reloadedFreshRewound.usage.baselineTokens).toBeNull();
+		expect(reloadedFreshRewound.projectionFor(ctx).mode).toBe("SUBSCOPE");
+
+		// Gen 2 Turn 0 appends ONLY the returned report message after the exact birth message
+		const reportMsg = {
+			role: "user",
+			content: [{ type: "text", text: formatRebornPrompt({ report: "gen1 findings" }) }],
+		};
+		manager.appendMessage(reportMsg);
+		child.clearContextCache();
+		expect(manager.buildSessionContext().messages).toHaveLength(2);
+		expect(child.projectionFor(ctx).mode).toBe("SUBSCOPE");
+
+		// Gen 2 Turn 1 real measurement (4k on clean context!) locks Gen 2 baseline to 4k (midpoint 102k)
+		const gen2Msg1 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 4_000, output: 1_000 },
+			content: [{ type: "text", text: "gen2 turn 1" }],
+		};
+		manager.appendMessage(gen2Msg1);
+		child.clearContextCache();
+		child.onUsageMessage(gen2Msg1, ctx);
+		expect(child.usage.baselineTokens).toBe(4_000);
+		expect(child.usage.baselineSeeded).toBe(false);
+		expect(child.projectionFor(ctx).mode).toBe("SUBSCOPE");
+
+		// 6. Reload child branch with child's own Gen 2 turns -> recovers 4k, NEVER Root's 10k or old 120k
+		const reloadedChild = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		reloadedChild.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-child", path: "/editor.a", childDepth: 1, ledger },
+		});
+		expect(reloadedChild.usage.baselineTokens).toBe(4_000);
+		expect(reloadedChild.usage.baselineSeeded).toBe(false);
+	});
+
+	test("spawnChildTicket rewind 后仅保留精确出生消息 + 回传报告消息，彻底丢弃继承前缀", async () => {
+		const catalog = makeCatalog();
+		const ledger = createBracketLedger();
+		const registry = createForkRegistry();
+		registerFork(ledger, {
+			forkId: "f-spawn-rw",
+			scopeId: "editor.rw",
+			path: "/editor.rw",
+			ownerId: "root",
+			depth: 0,
+			occam: "SEQ\n  work",
+			invariant: "clean rewind",
+			birthContextTokens: 120_000,
+			contextWindow: 200_000,
+		});
+
+		const inherited1 = { role: "user", content: [{ type: "text", text: "huge upscope history 1" }] };
+		const inherited2 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 118_000, output: 2_000 },
+			content: [{ type: "text", text: "huge upscope history 2" }],
+		};
+		let branch = [
+			{ type: "message", id: "u0", message: inherited1 },
+			{ type: "message", id: "a0", message: inherited2 },
+		];
+		let leafId = "a0";
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => leafId,
+			branch: (id) => {
+				const idx = branch.findIndex((e) => e.id === id);
+				branch = branch.slice(0, idx + 1);
+				leafId = id;
+			},
+			resetLeaf: () => {
+				branch = [];
+				leafId = null;
+			},
+			appendMessage: (message) => {
+				const id = `m-${branch.length}`;
+				branch.push({ type: "message", id, message });
+				leafId = id;
+				return id;
+			},
+			appendCustomEntry: (customType, data) => {
+				const id = `c-${branch.length}`;
+				branch.push({ type: "custom", id, customType, data });
+				leafId = id;
+				return id;
+			},
+			buildSessionContext: () => ({
+				messages: branch.filter((e) => e.type === "message").map((e) => e.message),
+			}),
+		};
+
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: {
+				branch: () => branch,
+				agent: () => ({ kind: "subagent" }),
+				setMessages: (_ctx, msgs) => {
+					session.agent.state.messages = msgs.slice();
+					return true;
+				},
+			},
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const childStation = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		childStation.bindForkPorts({
+			registry,
+			ledger,
+			identity: { forkId: "f-spawn-rw", path: "/editor.rw", childDepth: 1, ledger },
+		});
+
+		const birthReceipt = "You are now in the scope /editor.rw, role editor.\nProcess (occam):\nSEQ\n  work";
+		let gen2MessagesAtPrompt = null;
+		let turnCount = 0;
+		const session = {
+			agent: {
+				id: "agent-rw",
+				state: { messages: [inherited1, inherited2], stopReason: "stop" },
+			},
+			settleInFlightMessagePersistence: async () => {},
+			prompt: async (text) => {
+				turnCount += 1;
+				const userMsg = { role: "user", content: [{ type: "text", text }] };
+				manager.appendMessage(userMsg);
+				session.agent.state.messages.push(userMsg);
+				if (turnCount === 1) {
+					// Gen 1 triggers child rewind (`continue`)
+					const reply = { role: "assistant", content: [{ type: "text", text: "gen1 partial work" }] };
+					manager.appendMessage(reply);
+					session.agent.state.messages.push(reply);
+					childStation.stageChildRewind({ report: "gen1 partial work\n\nensures step1", generation: 1, id: "ret-1" });
+				} else if (turnCount === 2) {
+					// Capture exact live messages entering Gen 2!
+					gen2MessagesAtPrompt = session.agent.state.messages.map((m) => ({
+						role: m.role,
+						text: m.content[0].text,
+					}));
+					const reply = { role: "assistant", content: [{ type: "text", text: "gen2 final work" }] };
+					manager.appendMessage(reply);
+					session.agent.state.messages.push(reply);
+					markReady(ledger, "f-spawn-rw", { ok: true, record: "gen2 final work" });
+				}
+			},
+		};
+
+		const result = await spawnChildTicket(
+			{ forkId: "f-spawn-rw", path: "/editor.rw", receipt: birthReceipt },
+			{
+				registry,
+				ledger,
+				createSession: async () => ({ ok: true, session, originEntryId: "a0" }),
+				prepareChild: () => ({ ok: true, station: childStation, ctx: {} }),
+			},
+		);
+
+		expect(result.failed).toBe(false);
+		expect(turnCount).toBe(2);
+		// Gen 2 MUST contain ONLY: (1) exact birth message, (2) returned report message — ZERO inherited upscope messages!
+		expect(gen2MessagesAtPrompt).toHaveLength(2);
+		expect(gen2MessagesAtPrompt[0]).toEqual({ role: "user", text: birthReceipt });
+		expect(gen2MessagesAtPrompt[1].role).toBe("user");
+		expect(gen2MessagesAtPrompt[1].text).toContain("gen1 partial work");
+		expect(gen2MessagesAtPrompt[1].text).toContain("ensures step1");
+		// Birth receipt is NOT duplicated inside the report message
+		expect(gen2MessagesAtPrompt[1].text).not.toContain("You are now in the scope /editor.rw");
+	});
+
+	test("1M upscope 在 250k fork 出 200k 子 scope 时无剩余空间，立即触发 CONTEXT_LIMIT", () => {
+		const catalog = makeCatalog();
+		const rootMsg = {
+			role: "assistant",
+			provider: "google",
+			model: "gemini-2.5-pro",
+			usage: { input: 248_000, output: 2_000 },
+			content: [{ type: "text", text: "1M turn" }],
+		};
+		const branch = [{ type: "message", id: "e1", message: rootMsg }];
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => "e1",
+			buildSessionContext: () => ({ messages: [rootMsg] }),
+			appendCustomEntry: () => {},
+		};
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "f-over",
+			scopeId: "editor.over",
+			path: "/editor.over",
+			ownerId: "root",
+			depth: 0,
+			occam: "SEQ\n  work",
+			invariant: "strict",
+			birthContextTokens: 250_000,
+			contextWindow: 200_000,
+			resolvedModel: "anthropic/claude-sonnet-4-6",
+		});
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: { branch: () => branch, agent: () => ({ kind: "subagent" }) },
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const child = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		child.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-over", path: "/editor.over", childDepth: 1, ledger },
+		});
+		expect(child.projectionFor({}).mode).toBe("CONTEXT_LIMIT");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-8: Mode priority FINAL_ANSWER > ABANDONED > CONTEXT_LIMIT & readOnly
+// ---------------------------------------------------------------------------
+describe("CL-8: 模式优先级 — FINAL_ANSWER 压过 CONTEXT_LIMIT，readOnly 不受 CONTEXT_LIMIT 坍缩", () => {
+	test("属性测试：严格遵守 readOnly > FINAL_ANSWER > ABANDONED > CONTEXT_LIMIT > normal", () => {
+		fc.assert(
+			fc.property(
+				fc.boolean(),
+				fc.boolean(),
+				fc.boolean(),
+				fc.boolean(),
+				fc.boolean(),
+				fc.boolean(),
+				(isChild, readOnly, canStop, abandoned, contextOverHalf, autopilot) => {
+					const proj = projectCapabilities({
+						isChild,
+						readOnly,
+						canStop,
+						abandoned: abandoned ? { by: "/" } : null,
+						contextOverHalf,
+						autopilot,
+						role: isChild ? "editor" : "manager",
+						selfPath: isChild ? "/editor.a" : "/",
+						hostToolNames: ["read", "grep", "edit", "bash"],
+					});
+					if (readOnly) {
+						expect(proj.mode).toBe("SUBSCOPE");
+						expect(proj.tools).toContain("read");
+						expect(proj.tools).not.toContain("scope_return");
+					} else if (!isChild && canStop) {
+						expect(proj.mode).toBe("FINAL_ANSWER");
+						expect(proj.tools).toEqual([]);
+					} else if (isChild && abandoned) {
+						expect(proj.mode).toBe("ABANDONED");
+						expect(proj.tools).toEqual(["scope_return"]);
+					} else if (contextOverHalf) {
+						expect(proj.mode).toBe("CONTEXT_LIMIT");
+						expect(proj.tools).toEqual(["scope_return"]);
+					} else {
+						expect(proj.mode).toBe(isChild ? "SUBSCOPE" : autopilot ? "ROOT_AUTOPILOT" : "ROOT_MANUAL");
+					}
+				},
+			),
+			{ numRuns: 300 },
+		);
+	});
+
+	test("Root 在 CONTEXT_LIMIT 下 scope_return(seal) 后立即进入 FINAL_ANSWER 且可自然结束", () => {
+		const catalog = makeCatalog();
+		const msg0 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 10_000, output: 500 },
+			content: [{ type: "text", text: "birth" }],
+		};
+		const msg = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 150_000, output: 5_000 },
+			content: [{ type: "text", text: "over half" }],
+		};
+		const branch = [
+			{ type: "message", id: "m0", message: msg0 },
+			{ type: "message", id: "m1", message: msg },
+		];
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => "m1",
+			buildSessionContext: () => ({ messages: [msg0, msg] }),
+			appendCustomEntry: () => {},
+		};
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: { branch: () => branch, agent: () => ({ kind: "main" }) },
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const ctx = {};
+		const root = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		root.onUsageMessage(msg0, ctx);
+		root.onUsageMessage(msg, ctx);
+		expect(root.projectionFor(ctx).mode).toBe("CONTEXT_LIMIT");
+
+		const sealed = root.executeReturn(
+			"rc-1",
+			{ dafny: "ensures done", [RETURN_OATH_KEY]: RETURN_OATH_VALUE },
+			ctx,
+		);
+		expect(sealed.isError).not.toBe(true);
+		expect(root.projectionFor(ctx).mode).toBe("FINAL_ANSWER");
+		expect(root.projectionFor(ctx).tools).toEqual([]);
+		expect(root.onSessionStop(ctx)).toBeUndefined();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-9: Mid-turn turnProjection freeze across tool-confiscation & broadcast
+// ---------------------------------------------------------------------------
+describe("CL-9: 轮内 turnProjection 冻结 — 本轮越过中点不撤销已承诺工具，ABANDONED 立即覆写", () => {
+	test("assistant_message 越过 50% 后，本轮 js gateway / direct wrapper / control wrapper / scope_broadcast 仍放行，下一轮才坍缩", async () => {
+		const catalog = makeCatalog();
+		const msg1 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 20_000, output: 1_000 },
+			content: [{ type: "text", text: "birth" }],
+		};
+		const branch = [{ type: "message", id: "m1", message: msg1 }];
+		let leafId = "m1";
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => leafId,
+			buildSessionContext: () => ({ messages: branch.map((e) => e.message) }),
+			appendCustomEntry: () => {},
+		};
+		const ledger = createBracketLedger();
+		registerFork(ledger, {
+			forkId: "f-ed",
+			scopeId: "editor.x",
+			path: "/editor.x",
+			ownerId: "root",
+			depth: 0,
+			occam: "SEQ\n  edit",
+			invariant: "atomic",
+			budget: { edit: 5 },
+			birthContextTokens: 20_000,
+			contextWindow: 200_000,
+		});
+
+		let editCalls = 0;
+		let forkCalls = 0;
+		const editTool = {
+			name: "edit",
+			description: "Edit file",
+			parameters: { type: "object" },
+			execute: async () => {
+				editCalls += 1;
+				return { content: [{ type: "text", text: "edited" }] };
+			},
+		};
+		const forkTool = {
+			name: "scope_fork",
+			description: "Fork",
+			parameters: { type: "object" },
+			execute: async () => {
+				forkCalls += 1;
+				return { content: [{ type: "text", text: "forked" }] };
+			},
+		};
+		const jsTool = { name: "js", description: "JS", parameters: { type: "object" }, execute: async () => ({}) };
+		const agent = { state: { tools: [jsTool, editTool, forkTool] } };
+		const ctx = { agent };
+
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: { branch: () => branch, agent: () => ({ kind: "subagent" }) },
+			tools: { listSpecs: () => [{ name: "edit" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const station = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		station.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-ed", path: "/editor.x", childDepth: 1, ledger },
+			broadcastPort: () => Promise.resolve({ delivered: ["/"], queued: [], failed: [] }),
+		});
+		station.onUsageMessage(msg1, ctx);
+
+		const engine = { hasStation: () => true, peekStation: () => station, station: () => station };
+		const gateway = createToolGateway(() => engine);
+		confiscateContext(() => engine, ctx);
+
+		// 1. Prepare Turn 2 below midpoint (21k <= 110k) -> freezes SUBSCOPE tools
+		const probe = station.prepareRequest(ctx, null);
+		expect(probe.capKeys).toContain("edit");
+		expect(probe.capKeys).toContain("scope_fork");
+		expect(probe.capKeys).toContain("scope_broadcast");
+
+		// 2. Assistant frame pushes occupancy past 110k midpoint BEFORE tool execution
+		const msg2 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 109_000, output: 5_000 },
+			content: [{ type: "toolCall", id: "tc-1", name: "js", arguments: {} }],
+		};
+		branch.push({ type: "message", id: "m2", message: msg2 });
+		leafId = "m2";
+		station.clearContextCache();
+		station.onAssistantMessage(msg2, ctx);
+
+		// Live peekProjection already sees CONTEXT_LIMIT (for next turn's capSignature)...
+		expect(station.peekProjection(ctx).mode).toBe("CONTEXT_LIMIT");
+		// ...but admittedProjection honors the frozen turnProjection!
+		expect(station.admittedProjection(ctx).mode).toBe("SUBSCOPE");
+		expect(station.admittedProjection(ctx).tools).toContain("edit");
+
+		// All four admission surfaces allow the promised tools in this turn:
+		const gwRes = await gateway.execute("edit", "tc-1#0", { path: "a.mjs" }, null, undefined, ctx);
+		expect(gwRes.content[0].text).toBe("edited");
+		const directRes = await editTool.execute("tc-2", { path: "a.mjs" }, null, undefined, ctx);
+		expect(directRes.isError).not.toBe(true);
+		const controlRes = await forkTool.execute("tc-3", {}, null, undefined, ctx);
+		expect(controlRes.isError).not.toBe(true);
+		const bcastRes = await broadcastTicket(station, "tc-4", { assumption: "fact" }, ctx);
+		expect(bcastRes.isError).not.toBe(true);
+		expect(editCalls).toBe(2);
+		expect(forkCalls).toBe(1);
+
+		// 3. External ABANDONED mid-turn overrides freeze immediately
+		ledger.forks["f-ed"].abandonRequested = true;
+		ledger.forks["f-ed"].abandonedBy = "/";
+		expect(station.admittedProjection(ctx).mode).toBe("ABANDONED");
+		expect(() => gateway.execute("edit", "tc-5", { path: "a.mjs" }, null, undefined, ctx)).toThrow(
+			/not admitted/,
+		);
+
+		// 4. Lift ABANDONED and advance to next prepareRequest -> now freezes CONTEXT_LIMIT
+		ledger.forks["f-ed"].abandonRequested = false;
+		const nextProbe = station.prepareRequest(ctx, probe);
+		expect(nextProbe.capKeys).toEqual(["scope_return"]);
+		expect(station.admittedProjection(ctx).mode).toBe("CONTEXT_LIMIT");
+		const denied = await editTool.execute("tc-6", { path: "a.mjs" }, null, undefined, ctx);
+		expect(denied.isError).toBe(true);
+		expect(denied.details.code).toBe("TOOL_UNAVAILABLE");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-10: CONTEXT_LIMIT nudge bound & status / non-rewindable Root guards
+// ---------------------------------------------------------------------------
+describe("CL-10: CONTEXT_LIMIT 遵守 MAX_RETURN_NUDGES 上限与状态/不可 rewind 防护", () => {
+	test("子 scope 在 CONTEXT_LIMIT 下最多 nudge MAX_RETURN_NUDGES 次，已结束子 scope 与不可 rewind Root 不死循环", () => {
+		const ledger = createBracketLedger();
+		const reg = registerFork(ledger, {
+			forkId: "f-sub",
+			scopeId: "editor.s",
+			path: "/editor.s",
+			ownerId: "root",
+			depth: 0,
+			occam: "SEQ\n  work",
+			invariant: "bounded",
+		});
+		const record = reg.fork;
+
+		// nudgeDecision charges "return" while under MAX_RETURN_NUDGES
+		expect(
+			nudgeDecision({ hasToolCalls: false, ledger, ownerId: "f-sub", mode: "CONTEXT_LIMIT" }),
+		).toMatchObject({ kind: "steer", charge: "return" });
+
+		// SessionStation.onSessionStop spends allowance up to MAX_RETURN_NUDGES then yields undefined
+		const msg0 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 10_000, output: 500 },
+			content: [{ type: "text", text: "birth" }],
+		};
+		const msg = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 150_000, output: 5_000 },
+			content: [{ type: "text", text: "stopped" }],
+		};
+		const branch = [
+			{ type: "message", id: "m0", message: msg0 },
+			{ type: "message", id: "m1", message: msg },
+		];
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => "m1",
+			buildSessionContext: () => ({ messages: [msg0, msg] }),
+			appendCustomEntry: () => {},
+		};
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: { branch: () => branch, agent: () => ({ kind: "subagent" }) },
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const child = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, makeCatalog());
+		child.bindForkPorts({
+			ledger,
+			identity: { forkId: "f-sub", path: "/editor.s", childDepth: 1, ledger },
+		});
+		child.onUsageMessage(msg0, {});
+		child.onUsageMessage(msg, {});
+
+		for (let i = 0; i < MAX_RETURN_NUDGES; i += 1) {
+			expect(child.onSessionStop({})).toBeDefined();
+		}
+		expect(returnNudgesOf(record)).toBe(MAX_RETURN_NUDGES);
+		expect(child.onSessionStop({})).toBeUndefined();
+		expect(
+			nudgeDecision({ hasToolCalls: false, ledger, ownerId: "f-sub", mode: "CONTEXT_LIMIT" }),
+		).toEqual({ kind: "none" });
+
+		// Closed (READY) child never gets nudged under CONTEXT_LIMIT
+		record.returnNudges = 0;
+		markReady(ledger, "f-sub", { ok: true });
+		expect(
+			nudgeDecision({ hasToolCalls: false, ledger, ownerId: "f-sub", mode: "CONTEXT_LIMIT" }),
+		).toEqual({ kind: "none" });
+		expect(child.onSessionStop({})).toBeUndefined();
+
+		// Non-rewindable Root with unreceived children must not loop infinitely
+		expect(
+			nudgeDecision({
+				hasToolCalls: false,
+				ledger,
+				ownerId: null,
+				mode: "CONTEXT_LIMIT",
+				unreceived: 1,
+				canRewindRoot: false,
+			}),
+		).toEqual({ kind: "none" });
+
+		const rootHost = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: {
+				branch: () => branch,
+				agent: () => ({ kind: "main" }),
+				canRewindRoot: () => false,
+			},
+			tools: { listSpecs: () => [] },
+		};
+		const root = createTestStation(SessionStation, manager, rootHost, tickets, { host: () => rootHost }, makeCatalog());
+		root.bindForkPorts({ ledger });
+		root.onUsageMessage(msg0, {});
+		root.onUsageMessage(msg, {});
+		expect(root.projectionFor({}).mode).toBe("CONTEXT_LIMIT");
+		expect(root.onSessionStop({})).toBeUndefined();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-11: Multi-provider slash model IDs & record.contextWindow fallback
+// ---------------------------------------------------------------------------
+describe("CL-11: 多 provider 含 `/` 模型 ID 窗口隔离与 record.contextWindow 回落", () => {
+	test("ingest 为不同 provider 的同名含 `/` 模型保留独立 fullId 与窗口，不互相覆盖也不跨 provider 借窗", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "herd-cl11-"));
+		const prevOmp = process.env.OMP_CODING_AGENT_DIR;
+		const prevPi = process.env.PI_CODING_AGENT_DIR;
+		try {
+			writeFileSync(
+				join(dir, "models.json"),
+				JSON.stringify({
+					providers: {
+						kw92: {
+							models: [
+								{ id: "openai-codex/gpt-6.2-sol", contextWindow: 1_000_000 },
+							],
+						},
+						kw92lite: {
+							models: [
+								{ id: "openai-codex/gpt-6.2-sol", contextWindow: 200_000 },
+							],
+						},
+					},
+				}),
+			);
+			process.env.OMP_CODING_AGENT_DIR = dir;
+			process.env.PI_CODING_AGENT_DIR = dir;
+			const catalog = await loadPricingCatalog();
+
+			expect(catalog.byFullId.get("kw92/openai-codex/gpt-6.2-sol")?.contextWindow).toBe(1_000_000);
+			expect(catalog.byFullId.get("kw92lite/openai-codex/gpt-6.2-sol")?.contextWindow).toBe(200_000);
+
+			const stL = {
+				pricingCatalog: catalog,
+				usage: { lastCtxModel: { provider: "kw92", id: "openai-codex/gpt-6.2-sol" } },
+			};
+			const stM = {
+				pricingCatalog: catalog,
+				usage: { lastCtxModel: { provider: "kw92lite", id: "openai-codex/gpt-6.2-sol" } },
+			};
+			expect(resolveContextWindow(stL)).toBe(1_000_000);
+			expect(resolveContextWindow(stM)).toBe(200_000);
+
+			// Uncataloged third provider sharing the same slash id must NOT borrow kw92's 1M or kw92lite's 200k
+			const stOther = {
+				pricingCatalog: catalog,
+				usage: {
+					lastCtxModel: { provider: "other-proxy", id: "openai-codex/gpt-6.2-sol" },
+					lastUsageModelKey: "kw92/openai-codex/gpt-6.2-sol",
+				},
+				state: { baseModelKey: "kw92/openai-codex/gpt-6.2-sol" },
+				branchRecord: () => ({
+					resolvedModel: "kw92/openai-codex/gpt-6.2-sol",
+					contextWindow: 1_000_000,
+				}),
+				forkWindowPort: () => 1_000_000,
+			};
+			expect(resolveContextWindow(stOther)).toBeNull();
+
+			// Matching fork record.contextWindow works as fallback when forkWindowPort is absent
+			const stForkFallback = {
+				pricingCatalog: null,
+				usage: { lastCtxModel: { provider: "kw92lite", id: "openai-codex/gpt-6.2-sol" } },
+				branchRecord: () => ({
+					resolvedModel: "kw92lite/openai-codex/gpt-6.2-sol",
+					contextWindow: 200_000,
+				}),
+			};
+			expect(resolveContextWindow(stForkFallback)).toBe(200_000);
+		} finally {
+			if (prevOmp === undefined) delete process.env.OMP_CODING_AGENT_DIR;
+			else process.env.OMP_CODING_AGENT_DIR = prevOmp;
+			if (prevPi === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = prevPi;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// CL-12: Telemetry edge cases (zero-init usage, pending input, excludeFromContext)
+// ---------------------------------------------------------------------------
+describe("CL-12: 遥测边界 — 零 usage 占位不吞掉后续实测、pending 大输入即时生效、excludeFromContext 不虚高", () => {
+	test("assistant_message 先带零 usage 占位时，message_end 在同对象补全真实 usage 仍被正确吸收", () => {
+		const st = createState();
+		const msg = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			content: [{ type: "text", text: "streaming" }],
+		};
+		const ledger = createUsageLedger({
+			state: st,
+			contextMessages: () => [msg],
+			modelKeyOf,
+			window: () => 200_000,
+		});
+
+		// assistant_message fires with zero-initialized usage
+		ledger.onMessage(msg, {});
+		expect(ledger.lastTotalInput).toBeNull();
+		expect(ledger.isContextLimitArmed()).toBe(false);
+
+		// message_end populates real usage on the SAME message object
+		msg.usage = { input: 165_000, output: 3_000 };
+		ledger.onMessage(msg, {});
+		expect(ledger.lastTotalInput).toBe(165_000);
+		expect(ledger.baselineTokens).toBe(165_000);
+
+		// Subsequent turn on same ledger still tracks properly
+		const msg2 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 185_000, output: 2_000 },
+			content: [{ type: "text", text: "turn 2" }],
+		};
+		ledger.onMessage(msg2, {});
+		// midpoint(165k, 200k) = 182.5k; 187k > 182.5k -> armed!
+		expect(ledger.isContextLimitArmed()).toBe(true);
+	});
+
+	test("prepareRequest 计入未持久化的 history.pending 大输入，且 excludeFromContext 自定义消息不虚高占用", () => {
+		const catalog = makeCatalog();
+		const msg1 = {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-sonnet-4-6",
+			usage: { input: 10_000, output: 500 },
+			content: [{ type: "text", text: "turn 1" }],
+		};
+		const uiCard = {
+			role: "custom",
+			customType: "herd.fork-activity",
+			excludeFromContext: true,
+			content: "u".repeat(500_000),
+		};
+		const branch = [
+			{ type: "message", id: "m1", message: msg1 },
+			{ type: "message", id: "m2", message: uiCard },
+		];
+		const manager = {
+			getBranch: () => branch,
+			getLeafId: () => "m2",
+			buildSessionContext: () => ({ messages: [msg1, uiCard] }),
+			appendCustomEntry: () => {},
+		};
+		const host = {
+			model: { of: () => MODELS.claude200k, thinkingOf: () => null },
+			session: { branch: () => branch, agent: () => ({ kind: "main" }) },
+			tools: { listSpecs: () => [{ name: "read" }] },
+		};
+		const tickets = { steer: () => {}, prompt: () => {}, canSteer: true, canPrompt: true };
+		const ctx = {};
+		const station = createTestStation(SessionStation, manager, host, tickets, { host: () => host }, catalog);
+		station.onUsageMessage(msg1, ctx);
+
+		// excludeFromContext UI card (500k chars) must NOT inflate occupancy
+		expect(station.projectionFor(ctx).mode).toBe("ROOT_MANUAL");
+		// Unmeasured charEstimate also ignores excludeFromContext
+		const coldLedger = createUsageLedger({
+			state: createState(),
+			contextMessages: () => [uiCard],
+			modelKeyOf,
+			window: () => 200_000,
+		});
+		expect(coldLedger.estimateOccupancy()).toBe(0);
+		expect(coldLedger.isContextLimitArmed()).toBe(false);
+
+		// Huge unpersisted pending user input in prepareRequest immediately triggers CONTEXT_LIMIT
+		const hugePending = { role: "user", content: [{ type: "text", text: "p".repeat(400_000) }] };
+		const receipt = station.prepareRequest(ctx, null, {
+			prefix: [msg1],
+			pending: [hugePending],
+		});
+		expect(receipt.capKeys).toEqual(["scope_return"]);
 	});
 });

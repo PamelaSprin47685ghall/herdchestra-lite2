@@ -2,7 +2,7 @@
 
 **把一个 AI 会话，变成一支有预算、有分工、有交付记录的团队。**
 
-版本 13.0.1 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
+版本 13.1.1 · 宿主 omp 19.2+ · Bun 1.4.4+ · 源码可见，EULA 授权
 
 Herdchestra 是 omp 的多 scope 编排插件：把一次会话拆成一棵带角色、预算和独立上下文的工作树。
 
@@ -115,7 +115,7 @@ omp plugin install https://github.com/PamelaSprin47685ghall/herdchestra-lite2
 重启会话，然后确认：
 
 ```bash
-omp plugin list          # 应显示 herdchestra-lite2@13.0.1
+omp plugin list          # 应显示 herdchestra-lite2@13.1.1
 ```
 
 在会话里输入 `/herd`，会打印六个策略开关的当前值。TUI 能力此时已经可用。

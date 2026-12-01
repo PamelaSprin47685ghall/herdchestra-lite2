@@ -81,6 +81,18 @@ function stripThinking(key) {
 	return key.replace(THINKING_SUFFIX, "");
 }
 
+function entryProvider(entry) {
+	if (!entry || typeof entry !== "object") return null;
+	if (typeof entry.provider === "string" && entry.provider.trim() !== "" && entry.provider !== "unknown") {
+		return entry.provider.trim().toLowerCase();
+	}
+	if (typeof entry.fullId === "string") {
+		const slash = entry.fullId.indexOf("/");
+		if (slash > 0) return entry.fullId.slice(0, slash).trim().toLowerCase();
+	}
+	return null;
+}
+
 function lookupCatalogKey(catalog, rawKey) {
 	if (!catalog || typeof rawKey !== "string") return null;
 	const key = rawKey.trim();
@@ -89,15 +101,22 @@ function lookupCatalogKey(catalog, rawKey) {
 	const stripped = stripThinking(key);
 	if (stripped !== key) candidates.push(stripped);
 	for (const candidate of candidates) {
+		const direct = catalog.byFullId?.get?.(candidate) ?? catalog.byId?.get?.(candidate) ?? null;
+		const directWin = extractModelWindow(direct);
+		if (directWin !== null) return directWin;
+
 		const slash = candidate.indexOf("/");
-		const bare = slash > 0 && slash < candidate.length - 1 ? candidate.slice(slash + 1) : null;
-		const entry =
-			catalog.byFullId?.get?.(candidate) ??
-			catalog.byId?.get?.(candidate) ??
-			(bare ? catalog.byId?.get?.(bare) : null) ??
-			null;
-		const win = extractModelWindow(entry);
-		if (win !== null) return win;
+		if (slash > 0 && slash < candidate.length - 1) {
+			const provider = candidate.slice(0, slash).toLowerCase();
+			const bare = candidate.slice(slash + 1);
+			const bareEntry = catalog.byId?.get?.(bare) ?? null;
+			const bareProvider = entryProvider(bareEntry);
+			// Never borrow another provider's window (e.g. kw92 1M vs kw92lite 200k).
+			if (bareEntry && (bareProvider === null || bareProvider === provider)) {
+				const bareWin = extractModelWindow(bareEntry);
+				if (bareWin !== null) return bareWin;
+			}
+		}
 	}
 	return null;
 }
@@ -108,9 +127,9 @@ function sameModelIdentity(a, b) {
 	const nb = stripThinking(b.trim()).toLowerCase();
 	if (na === "" || nb === "") return false;
 	if (na === nb) return true;
-	const bareA = na.includes("/") ? na.slice(na.indexOf("/") + 1) : na;
-	const bareB = nb.includes("/") ? nb.slice(nb.indexOf("/") + 1) : nb;
-	return bareA === bareB;
+	// Allow a provider-qualified key to match a bare key while keeping two
+	// distinct providers ("kw92/..." vs "kw92lite/...") distinct.
+	return na.endsWith(`/${nb}`) || nb.endsWith(`/${na}`);
 }
 
 function safeCall(fn) {
@@ -154,7 +173,9 @@ export function resolveContextWindow(station, ctx = null) {
 	if (live) {
 		const direct = extractModelWindow(live);
 		if (direct !== null) return direct;
-		const fromCatalog = lookupCatalogKey(catalog, liveKey) ?? lookupCatalogKey(catalog, live.id);
+		const fromCatalog = liveKey
+			? lookupCatalogKey(catalog, liveKey)
+			: lookupCatalogKey(catalog, live.id);
 		if (fromCatalog !== null) return fromCatalog;
 	}
 
@@ -164,7 +185,9 @@ export function resolveContextWindow(station, ctx = null) {
 		const record = safeCall(() => station.branchRecord?.());
 		const forkModelKey = record?.resolvedModel ?? record?.model ?? null;
 		if (!forkModelKey || sameModelIdentity(liveKey, forkModelKey)) {
-			const forkWin = validContextWindow(safeCall(() => station.forkWindowPort?.()));
+			const forkWin =
+				validContextWindow(safeCall(() => station.forkWindowPort?.())) ??
+				validContextWindow(record?.contextWindow);
 			if (forkWin !== null) return forkWin;
 		}
 		if (sameModelIdentity(liveKey, station.usage?.lastUsageModelKey)) {
@@ -187,7 +210,9 @@ export function resolveContextWindow(station, ctx = null) {
 	const baseWin = lookupCatalogKey(catalog, station.state?.baseModelKey);
 	if (baseWin !== null) return baseWin;
 
-	const forkWin = validContextWindow(safeCall(() => station.forkWindowPort?.()));
+	const forkWin =
+		validContextWindow(safeCall(() => station.forkWindowPort?.())) ??
+		validContextWindow(safeCall(() => station.branchRecord?.())?.contextWindow);
 	if (forkWin !== null) return forkWin;
 
 	return null;

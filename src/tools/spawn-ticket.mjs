@@ -194,7 +194,7 @@ export async function spawnChildTicket(spec, ports) {
 				childCtx = prepared.ctx ?? null;
 				// The station decides whether this child may rewind, from the branch
 				// it was created on. The ticket never writes that field.
-				childStation.adoptChildBranch(childStation.manager, hasOrigin);
+				childStation.adoptChildBranch(childStation.manager, hasOrigin, originEntryId);
 				// Seed the child's capability baseline from the most recent
 				// inherited probe, so its first receipt prints the
 				// `> delete api.<x>` transition instead of treating the upscope's
@@ -262,11 +262,17 @@ export async function spawnChildTicket(spec, ports) {
 				throw new Error("child rewind requested without a rewindable branch manager");
 			}
 			await session.settleInFlightMessagePersistence?.();
-			// The station rewrites its own branch: reset (or move) the leaf, rebuild
-			// the projection, hand it through the declared capability, and settle its
-			// caches. A host that refused the write leaves this session object to us.
+			// The station rewrites its own branch: reset the leaf (dropping the
+			// inherited upscope prefix cache), retain only the exact birth message,
+			// rebuild the projection, hand it through the declared capability, and
+			// settle its caches. A host that refused the write leaves this session
+			// object to us.
+			const retainsBirthMessage =
+				typeof manager.appendMessage === "function" &&
+				typeof spec.receipt === "string" &&
+				spec.receipt.trim() !== "";
 			const rewound = childStation.commitChildRewind(childCtx ?? session, {
-				originEntryId,
+				birth: retainsBirthMessage ? spec.receipt : "",
 			});
 			if (Array.isArray(rewound?.rebuilt) && rewound.applied !== true) {
 				if (session?.agent?.state && Array.isArray(session.agent.state.messages)) {
@@ -278,7 +284,7 @@ export async function spawnChildTicket(spec, ports) {
 			resetReturnNudges(bracket);
 			before = messagesOf(session).length;
 			const reborn = formatRebornPrompt({
-				birth: spec.receipt,
+				birth: retainsBirthMessage ? "" : spec.receipt,
 				report: pending.report,
 				big: false,
 			});

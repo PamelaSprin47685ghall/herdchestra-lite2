@@ -161,6 +161,67 @@ function positiveFinite(value) {
 	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function userMessageText(message) {
+	if (!message || message.role !== "user") return "";
+	const content = message.content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	let out = "";
+	for (const block of content) {
+		if (block && block.type === "text") {
+			out += `${out ? "\n" : ""}${String(block.text ?? "")}`;
+		}
+	}
+	return out;
+}
+
+function isInContextPending(message) {
+	if (!message || typeof message !== "object") return false;
+	if (message.excludeFromContext === true) return false;
+	if (
+		message.role === "custom" &&
+		message.customType !== "herd-relay-handoff" &&
+		message.customType !== "fission.broadcast"
+	) {
+		return false;
+	}
+	return true;
+}
+
+function contextChars(messages) {
+	let chars = 0;
+	for (const message of Array.isArray(messages) ? messages : []) {
+		if (!message || typeof message !== "object") continue;
+		if (message.excludeFromContext === true) continue;
+		chars += messageChars(message);
+	}
+	return chars;
+}
+
+function findChildOwnStart(branch, { originEntryId = null, scopeMarkers = [] } = {}) {
+	let originAfter = -1;
+	if (typeof originEntryId === "string" && originEntryId !== "") {
+		for (let index = branch.length - 1; index >= 0; index -= 1) {
+			if (branch[index]?.id === originEntryId) {
+				originAfter = index + 1;
+				break;
+			}
+		}
+	}
+	if (Array.isArray(scopeMarkers) && scopeMarkers.length > 0) {
+		const floor = originAfter >= 0 ? originAfter : 0;
+		for (let index = branch.length - 1; index >= floor; index -= 1) {
+			const msg = branch[index]?.type === "message" ? branch[index].message : null;
+			if (!msg || msg.role !== "user") continue;
+			const text = userMessageText(msg).trimStart();
+			if (scopeMarkers.some((marker) => text.startsWith(marker))) {
+				return index;
+			}
+		}
+	}
+	return originAfter >= 0 ? originAfter : branch.length;
+}
+
 /**
  * Build one ledger.
  *
@@ -237,6 +298,8 @@ export function createUsageLedger(options = {}) {
 		}
 	}
 
+	const outputOnlyReceived = new WeakSet();
+
 	const ledger = {
 		// Measured usage watermark. Populated from live messages and restored
 		// from the post-boundary branch tail so a session reload (-r) keeps it.
@@ -257,6 +320,10 @@ export function createUsageLedger(options = {}) {
 		// midpoint up; when absent on reload, `restoreFromBranch` recovers it
 		// from the earliest valid post-boundary measurement on the branch.
 		baselineTokens: validBaseline(state?.contextBaselineTokens),
+		// True when `baselineTokens` is a tentative birth seed (for a freshly
+		// forked or rewound child scope before its first provider-measured reply).
+		// Replaced once by the scope's first real measured `tIn`, then locked.
+		baselineSeeded: false,
 		// Cached view of the latest context-limit verdict (kept in sync on
 		// mutations; `isContextLimitArmed(ctx)` always evaluates live).
 		contextNudge: false,
@@ -296,7 +363,7 @@ export function createUsageLedger(options = {}) {
 	}
 
 	function charEstimate(source, key = ledger.lastUsageModelKey) {
-		const chars = sliceChars(source);
+		const chars = contextChars(source);
 		const tpc = tokensPerCharFor(key);
 		const dialogueTokens = chars > 0 ? nonNegativeFinite(charsToTokens(chars, tpc)) : 0;
 		const cached = modelCacheFor(state, key);
@@ -353,7 +420,7 @@ export function createUsageLedger(options = {}) {
 				if (exactRefMatch || (matchedInput !== null && matchedInput >= baseInput)) {
 					let pendingChars = 0;
 					for (let index = usageIndex + 1; index < source.length; index += 1) {
-						if (source[index]?.role === "custom") continue;
+						if (!isInContextPending(source[index])) continue;
 						pendingChars += messageChars(source[index]);
 					}
 					return measured + nonNegativeFinite(charsToTokens(pendingChars, tpc));
@@ -476,6 +543,168 @@ export function createUsageLedger(options = {}) {
 	}
 
 	/**
+	 * Restore or seed a child subscope's usage watermark and Zeno birth baseline
+	 * strictly from the child's own boundary (`originEntryId` / birth receipt),
+	 * never inheriting an upscope's earlier turn-1 baseline.
+	 *
+	 * - If the child already has measured turns of its own after the fork
+	 *   boundary (post-compaction), recovers `lastTotalInput` and `baselineTokens`
+	 *   solely from the child's own turns.
+	 * - Otherwise (brand-new child at birth or freshly rewound child back to
+	 *   `originEntryId`), seeds `baselineTokens` tentatively from the inherited
+	 *   context occupancy (`birthContextTokens` / inherited prefix) and anchors
+	 *   the watermark at the inherited prefix so Turn 0 uses the true Zeno
+	 *   midpoint instead of degrading to `baseline = 0` or upscope turn-1.
+	 */
+	function restoreChildBranch(
+		manager,
+		{ originEntryId = null, scopeMarkers = [], birthContextTokens = null } = {},
+	) {
+		try {
+			const explicitBirth = validBaseline(birthContextTokens);
+			const branch = manager?.getBranch?.();
+			if (!Array.isArray(branch)) {
+				ledger.lastTotalInput = explicitBirth !== null && explicitBirth > 0 ? explicitBirth : null;
+				ledger.lastOutputTokens = 0;
+				ledger.lastMeasuredMessage = null;
+				ledger.baselineSeeded = explicitBirth !== null;
+				setBaseline(explicitBirth);
+				refreshContextNudge();
+				return;
+			}
+
+			const ownStart = findChildOwnStart(branch, { originEntryId, scopeMarkers });
+
+			// 1. Scan only the child's own segment after the fork boundary.
+			let ownLatest = null;
+			let ownMinInput = null;
+			let hitOwnBoundary = false;
+			for (let index = branch.length - 1; index >= ownStart; index -= 1) {
+				const entry = branch[index];
+				if (RESET_BOUNDARY_TYPES.has(entry?.type)) {
+					hitOwnBoundary = true;
+					break;
+				}
+				const rawUsage = entryUsage(entry);
+				if (!rawUsage) continue;
+				const snap = usageSnapshot(rawUsage);
+				const tIn = positiveFinite(totalInput(snap));
+				if (tIn === null) continue;
+				if (ownLatest === null) {
+					ownLatest = { entry, snap, tIn };
+				}
+				ownMinInput = ownMinInput === null ? tIn : Math.min(ownMinInput, tIn);
+			}
+
+			if (ownLatest !== null) {
+				ledger.lastTotalInput = ownLatest.tIn;
+				ledger.lastUsageModelKey = modelKeyOf(ownLatest.entry?.message ?? ownLatest.entry) || null;
+				ledger.lastOutputTokens = nonNegativeFinite(ownLatest.snap.output);
+				ledger.lastMeasuredMessage = ownLatest.entry?.message ?? null;
+				ledger.baselineSeeded = false;
+				setBaseline(ownMinInput);
+				refreshContextNudge();
+				return;
+			}
+
+			if (hitOwnBoundary) {
+				ledger.lastTotalInput = null;
+				ledger.lastOutputTokens = 0;
+				ledger.lastMeasuredMessage = null;
+				ledger.baselineSeeded = false;
+				setBaseline(null);
+				refreshContextNudge();
+				return;
+			}
+
+			// 2. Child has no own measured turns yet (Turn 0 at birth or after rewind):
+			//    anchor watermark and tentative birth baseline at the inherited prefix.
+			let inheritedLatest = null;
+			let inheritedBoundaryIdx = -1;
+			for (let index = ownStart - 1; index >= 0; index -= 1) {
+				const entry = branch[index];
+				if (RESET_BOUNDARY_TYPES.has(entry?.type)) {
+					inheritedBoundaryIdx = index;
+					break;
+				}
+				if (inheritedLatest === null) {
+					const rawUsage = entryUsage(entry);
+					if (rawUsage) {
+						const snap = usageSnapshot(rawUsage);
+						const tIn = positiveFinite(totalInput(snap));
+						if (tIn !== null) {
+							inheritedLatest = { index, entry, snap, tIn };
+						}
+					}
+				}
+			}
+
+			if (inheritedLatest !== null) {
+				const inheritedKey =
+					modelKeyOf(inheritedLatest.entry?.message ?? inheritedLatest.entry) || null;
+				const inheritedOut = nonNegativeFinite(inheritedLatest.snap.output);
+				ledger.lastTotalInput = inheritedLatest.tIn;
+				ledger.lastUsageModelKey = inheritedKey;
+				ledger.lastOutputTokens = inheritedOut;
+				ledger.lastMeasuredMessage = inheritedLatest.entry?.message ?? null;
+				let inheritedPendingChars = 0;
+				for (let index = inheritedLatest.index + 1; index < ownStart; index += 1) {
+					const msg = branch[index]?.type === "message" ? branch[index].message : null;
+					if (!isInContextPending(msg)) continue;
+					inheritedPendingChars += messageChars(msg);
+				}
+				const inheritedOccupancy =
+					inheritedLatest.tIn +
+					inheritedOut +
+					nonNegativeFinite(
+						charsToTokens(inheritedPendingChars, tokensPerCharFor(inheritedKey)),
+					);
+				const seedBase =
+					explicitBirth !== null
+						? Math.max(explicitBirth, inheritedOccupancy)
+						: inheritedOccupancy;
+				ledger.baselineSeeded = true;
+				setBaseline(seedBase);
+				refreshContextNudge();
+				return;
+			}
+
+			// Inherited prefix has no measured assistant replies (e.g. unmeasured
+			// upscope, empty prefix, or a rewound child whose inherited prefix was
+			// dropped via resetLeaf so ownStart === 0).
+			ledger.lastTotalInput = null;
+			ledger.lastOutputTokens = 0;
+			ledger.lastMeasuredMessage = null;
+			if (ownStart === 0) {
+				ledger.baselineSeeded = false;
+				setBaseline(null);
+				refreshContextNudge();
+				return;
+			}
+			const inheritedMessages = [];
+			for (let index = inheritedBoundaryIdx + 1; index < ownStart; index += 1) {
+				const entry = branch[index];
+				if (entry?.type === "message" && entry.message) {
+					inheritedMessages.push(entry.message);
+				}
+			}
+			const estimatedInherited =
+				inheritedMessages.length > 0 ? charEstimate(inheritedMessages) : null;
+			const seedBase =
+				explicitBirth !== null
+					? (estimatedInherited !== null
+							? Math.max(explicitBirth, estimatedInherited)
+							: explicitBirth)
+					: estimatedInherited;
+			ledger.baselineSeeded = seedBase !== null;
+			setBaseline(seedBase);
+			refreshContextNudge();
+		} catch (error) {
+			noteError("usage", error);
+		}
+	}
+
+	/**
 	 * Fold one assistant usage payload into the live watermark. Idempotent per
 	 * message object.
 	 */
@@ -483,7 +712,6 @@ export function createUsageLedger(options = {}) {
 		if (!message || message.role !== "assistant") return;
 		try {
 			if (!message.usage || ledger.received.has(message)) return;
-			ledger.received.add(message);
 			const snap = usageSnapshot(message.usage);
 			const tIn = positiveFinite(totalInput(snap));
 			const liveFromCtx = actualModelOf(ctx);
@@ -494,12 +722,14 @@ export function createUsageLedger(options = {}) {
 				ledger.sentContext = null;
 				ledger.lastSample = null;
 				const out = nonNegativeFinite(snap.output);
-				if (out > 0) {
+				if (out > 0 && !outputOnlyReceived.has(message)) {
+					outputOnlyReceived.add(message);
 					ledger.lastOutputTokens = nonNegativeFinite(ledger.lastOutputTokens) + out;
 				}
 				refreshContextNudge(ctx);
 				return;
 			}
+			ledger.received.add(message);
 			const live = liveFromCtx ?? ledger.lastCtxModel;
 			const key = message.provider
 				? modelKeyOf(message)
@@ -508,11 +738,16 @@ export function createUsageLedger(options = {}) {
 			ledger.lastTotalInput = tIn;
 			ledger.lastOutputTokens = nonNegativeFinite(snap.output);
 			ledger.lastMeasuredMessage = message;
-			// Record birth baseline on first measured request, and self-heal downward
-			// if context genuinely shrank below a stale baseline (e.g. unhooked
-			// truncation or tokenizer shift). Never ratchet baseline upward.
-			if (ledger.baselineTokens === null || tIn < ledger.baselineTokens) {
+			// Record birth baseline on first measured request (replacing any
+			// tentative inherited seed once), and self-heal downward if context
+			// genuinely shrank below a stale baseline. Never ratchet upward.
+			if (
+				ledger.baselineTokens === null ||
+				ledger.baselineSeeded === true ||
+				tIn < ledger.baselineTokens
+			) {
 				setBaseline(tIn);
+				ledger.baselineSeeded = false;
 			}
 			refreshContextNudge(ctx);
 			if (key) {
@@ -625,6 +860,7 @@ export function createUsageLedger(options = {}) {
 		ledger.lastTotalInput = null;
 		ledger.lastOutputTokens = 0;
 		ledger.lastMeasuredMessage = null;
+		ledger.baselineSeeded = false;
 		setBaseline(null);
 		ledger.contextNudge = false;
 		ledger.contextRevision += 1;
@@ -635,6 +871,7 @@ export function createUsageLedger(options = {}) {
 	return Object.assign(ledger, {
 		noteSentContext,
 		restoreFromBranch,
+		restoreChildBranch,
 		onMessage,
 		tokensPerChar,
 		tokensPerCharFor,

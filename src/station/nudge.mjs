@@ -32,6 +32,7 @@ export function nudgeDecision({
 	unreceived = 0,
 	relay = null,
 	abandoned = null,
+	canRewindRoot = true,
 } = {}) {
 	if (hasToolCalls) return { kind: "none" };
 	if (mode === "FINAL_ANSWER") return { kind: "none" };
@@ -49,6 +50,19 @@ export function nudgeDecision({
 		return { kind: "steer", text: stopNudge("ABANDONED", { abandoned }) };
 	}
 	if (mode === "CONTEXT_LIMIT") {
+		if (ownerId !== null && ledger) {
+			const record = forkOf(ledger, ownerId);
+			if (!record || record.status !== RUNNING) return { kind: "none" };
+			if (returnNudgesOf(record) >= MAX_RETURN_NUDGES) return { kind: "none" };
+			return {
+				kind: "steer",
+				text: stopNudge(mode, { unreceived }),
+				charge: "return",
+			};
+		}
+		if (ownerId === null && canRewindRoot === false && unreceived > 0) {
+			return { kind: "none" };
+		}
 		return { kind: "steer", text: stopNudge(mode, { unreceived }) };
 	}
 	const open =

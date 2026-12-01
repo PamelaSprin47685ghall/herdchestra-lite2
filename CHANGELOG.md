@@ -4,6 +4,40 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [13.1.1] — 2026-12-01
+
+### Fixed
+- Isolates child subscope Zeno birth baselines (`restoreChildBranch`) at the
+  fork boundary (`originEntryId` / birth receipt), preventing Turn 0 DOA
+  `CONTEXT_LIMIT` triggers from inheriting an upscope's earlier turn-1 baseline.
+- Changes child rewind (`commitChildRewind` / `applyChildRewind`) to drop the
+  inherited upscope prefix cache via `resetLeaf()` and retain only the exact
+  birth message plus the returned generation report (re-baselining cleanly on
+  the small reborn context; Root rewind still retains verbatim user messages
+  followed by the report).
+- Enforces mode priority `readOnly > FINAL_ANSWER > ABANDONED > CONTEXT_LIMIT`
+  so Root can enter `FINAL_ANSWER` after `scope_return(seal)` above 50% context
+  and read-only subagents are not collapsed to `scope_return`.
+- Routes tool admission in `tool-confiscation.mjs` and `scope_broadcast` through
+  `station.admittedProjection(ctx)` so tools promised by the turn's frozen probe
+  (`turnProjection`) are not revoked mid-turn when the assistant frame crosses
+  the midpoint (while `ABANDONED` still overrides immediately).
+- Applies `MAX_RETURN_NUDGES` and `RUNNING`/non-rewindable Root guards to
+  `CONTEXT_LIMIT` nudges and `session_stop` continuations.
+- Preserves distinct provider-prefixed `fullId` keys for slash-bearing model IDs
+  in `pricing/ingest.mjs`, prevents cross-provider window borrowing in
+  `resolveContextWindow`, and falls back to `record.contextWindow`.
+- Prevents zero-initialized `assistant_message` usage payloads from poisoning
+  `usage.received` before `message_end`, accounts for unpersisted
+  `history.pending` messages in `prepareRequest`, and excludes
+  `excludeFromContext: true` custom entries from occupancy estimates.
+
+## [13.1.0] — 2026-12-01
+
+### Changed
+- Rewrites `CONTEXT_LIMIT` around the 50% Zeno midpoint with 200k fallback
+  window, live-first window resolution, and post-boundary baseline recovery.
+
 ## [13.0.1] — 2026-11-30
 
 ### Fixed

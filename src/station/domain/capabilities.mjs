@@ -80,11 +80,14 @@ function idleHandsSummary(runningByRole) {
  * Project the current capability set from persisted session state.
  *
  * Mode priority (highest first):
+ * - Read-only subagent (`readOnly === true`): not a scope; binds only the host's
+ *   inspector read tier and is exempt from scope terminal/limit modes.
+ * - FINAL_ANSWER: root sealed (`canStop === true`); no tools at all, the model
+ *   can only write the final answer (outranks CONTEXT_LIMIT so sealing past the
+ *   50% midpoint still reaches FINAL_ANSWER). A new user message resets `canStop`.
  * - ABANDONED: another scope abandoned this scope; only `scope_return` is bound
  *   (outranks CONTEXT_LIMIT and unreceived so the scope returns immediately).
  * - CONTEXT_LIMIT: context is over half the window; only `scope_return` remains.
- * - FINAL_ANSWER: root sealed; no tools at all, the model can only write the
- *   final answer. A new user message resets `canStop`.
  * - Normal family (`SUBSCOPE` / `ROOT_MANUAL` / `ROOT_AUTOPILOT`): full set.
  *   `ROOT_AUTOPILOT` names an active goal session (`/herd-goal`): no `ask`,
  *   and root cannot stop before `scope_return`. The name is kept for the
@@ -126,16 +129,7 @@ export function projectCapabilities({
 				}
 			: null;
 
-	if (abandonedInfo) {
-		mode = "ABANDONED";
-		tools = ["scope_return"];
-	} else if (contextOverHalf) {
-		mode = "CONTEXT_LIMIT";
-		tools = ["scope_return"];
-	} else if (!isChild && readOnly !== true && canStop === true) {
-		mode = "FINAL_ANSWER";
-		tools = [];
-	} else if (readOnly === true) {
+	if (readOnly === true) {
 		// A read-only subagent is not a scope: its api is exactly the host's
 		// read tier, so `api.bash` cannot exist and a direct call cannot pass.
 		mode = "SUBSCOPE";
@@ -146,6 +140,15 @@ export function projectCapabilities({
 			set.add(name);
 		}
 		tools = [...set].sort();
+	} else if (!isChild && canStop === true) {
+		mode = "FINAL_ANSWER";
+		tools = [];
+	} else if (abandonedInfo) {
+		mode = "ABANDONED";
+		tools = ["scope_return"];
+	} else if (contextOverHalf) {
+		mode = "CONTEXT_LIMIT";
+		tools = ["scope_return"];
 	} else {
 		mode = isChild ? "SUBSCOPE" : autopilot ? "ROOT_AUTOPILOT" : "ROOT_MANUAL";
   		const set = new Set(BASE_TOOLS);

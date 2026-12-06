@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [16.0.1]
+
+- Clarify the Steward workflow: pair asynchronous QA-authored behavioral tests with synchronous DevOps implementation, assign disjoint files, and collect reports outside synchronous scopes before integration.
+
 ## [16.0.0]
 
 - Retire the Steward scope continuation tool. Use `break` to exit or hand off, then open the next `todo`.

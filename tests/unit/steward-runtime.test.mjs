@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activate } from "../../host-omp/src/main.mjs";
 import { createBracketLedger, markReady, registerFork } from "../../src/scope/ledger-brackets.mjs";
+import { stewardReceiptGuide } from "../../src/steward/guidance.mjs";
 import { executeWrappedGoalTool } from "../../host-omp/src/host/tickets/goal.mjs";
 
 function wireFakeHost() {
@@ -145,4 +146,113 @@ test("a model-created native Goal does not opt into Lite2", async () => {
   assert.equal(station.onSessionStop(ctx, { officialGoalActive: true }), undefined);
   station.noteUserGoalInput("/goal resume");
   assert.equal(station.stewardMode(), "dispatch");
+});
+
+test("Golden Workflow receipts guide ordered high-concurrency TDD waves without changing the protocol", async () => {
+  assert.equal(stewardReceiptGuide("NATIVE"), "");
+  assert.equal(stewardReceiptGuide("UNKNOWN"), "");
+
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, {});
+  const station = engine.station(ctx);
+  const ledger = createBracketLedger();
+  const launched = [];
+  station.forkLedgerPort = () => ledger;
+  station.childSpawnPort = () => spec => launched.push(spec);
+  station.forkWindowPort = () => 200000;
+  station.forkMeasuredBasePort = () => 1000;
+  const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
+
+  // Ordinary requests stay native; break is rejected outside a scope.
+  assert.equal(station.stewardMode(), "native");
+  assert.equal(station.prepareRequest(ctx, null, { prefix: [], pending: [] }), null);
+  assert.equal((await invoke("break", "outside-0", {})).details.code, "NO_SCOPE");
+
+  // User /goal opts into outer Steward and renders the ordered 5-step workflow + decision rule.
+  station.noteUserGoalInput("/goal set Ship parser contract");
+  station.onOfficialGoalUpdated({ id: "goal-gw", status: "active" }, { enabled: true });
+  assert.equal(station.stewardMode(), "dispatch");
+  const stewardText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
+  const anchors = [
+    "Always look to the far horizon of the task graph: keep the topological critical path in your own synchronous session, and dispatch every off-critical-path branch asynchronously",
+    "The Golden Workflow is this philosophy in action",
+    "drain ready QA reports first",
+    "1. Split & investigate:",
+    "2. Fan out TDD RED + implement GREEN together:",
+    "3. Break after GREEN & pipeline or park outside:",
+    "4. Integrate in DevOps:",
+    "5. Close in outer Steward:",
+    "Decision rule:",
+  ];
+  let cursor = -1;
+  for (const anchor of anchors) {
+    const next = stewardText.indexOf(anchor);
+    assert.ok(next > cursor, `missing or out-of-order anchor: ${anchor}`);
+    cursor = next;
+  }
+  assert.match(stewardText, /TDD RED[\s\S]*never just re-running old suites/);
+  assert.match(stewardText, /neither QA-vs-DevOps nor QA-vs-QA edits the same file/);
+  assert.match(stewardText, /Shard QA horizontally/);
+  assert.match(stewardText, /independently testable contract exists, test authoring is off the implementation critical path—do not wait for implementation to finish before dispatching async QA, unless you can prove the contract cannot be separated/);
+  assert.match(stewardText, /No scope is open here: do not call break/);
+  assert.doesNotMatch(stewardText, /\bcontinue\b|scope_join|scope_return|canStop|autopilot/);
+
+  // Step 1: Steward opens read-only sync investigation, then hands off with break.
+  assert.equal((await invoke("todo", "inv-1", {
+    mode: "sync", role: "steward", task: "Pin contracts and disjoint files", budget: { kind: "turns", turns: 4 },
+  })).details.result.role, "steward");
+  const investigateText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
+  assert.match(investigateText, /mode: INVESTIGATE/);
+  assert.match(investigateText, /Investigate read-only[\s\S]*disjoint file ownership[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
+  assert.equal((await invoke("break", "inv-done", { report: "parseExpr(src) -> AST; QA owns tests/*, DevOps owns src/*" })).details.result.mode, "dispatch");
+
+  // Step 2: Same-turn horizontal async QA RED fan-out followed immediately by sync DevOps GREEN.
+  assert.equal((await invoke("todo", "qa-core", {
+    mode: "async", role: "qa", path: "/parser/core-red", task: "TDD RED core cases in tests/parser-core.test.mjs", budget: { kind: "turns", turns: 8 },
+  })).details.result.started, true);
+  assert.equal((await invoke("todo", "qa-edge", {
+    mode: "async", role: "qa", path: "/parser/edge-red", task: "TDD RED error cases in tests/parser-edge.test.mjs", budget: { kind: "turns", turns: 8 },
+  })).details.result.started, true);
+  assert.equal((await invoke("todo", "dev-green", {
+    mode: "sync", role: "devops", task: "Implement GREEN in src/parser.mjs", budget: { kind: "turns", turns: 10 },
+  })).details.result.role, "devops");
+  assert.equal(launched.length, 2);
+  assert.equal((await invoke("todo", "nested-blocked", {
+    mode: "async", role: "qa", path: "/parser/late", task: "blocked inside sync", budget: { kind: "turns", turns: 3 },
+  })).details.code, "DISPATCH_OUTSIDE_ONLY");
+
+  const devopsText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
+  assert.match(devopsText, /mode: DEVOPS/);
+  assert.match(devopsText, /never files owned by running QA[\s\S]*do not wait or poll for QA inside a sync scope/);
+  assert.match(devopsText, /run the QA-authored tests and necessary regressions/);
+
+  const qaGuide = stewardReceiptGuide("QA");
+  assert.match(qaGuide, /TDD RED[\s\S]*only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
+  assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command/);
+
+  // Step 3: DevOps breaks after GREEN; outer Steward parks while QA is still running, then wakes on report.
+  assert.equal((await invoke("break", "dev-green-done", { report: "GREEN written in src/parser.mjs" })).details.result.mode, "dispatch");
+  let hostGoalCompletions = 0;
+  const nativeGoal = { execute() { hostGoalCompletions++; return { content: [] }; } };
+  const parked = await executeWrappedGoalTool({ op: "complete" }, ctx, station, nativeGoal);
+  assert.equal(parked.details.stewardPark, true);
+  assert.equal(hostGoalCompletions, 0);
+
+  markReady(ledger, launched[0].forkId, { ok: true, record: "tests/parser-core.test.mjs RED ready" });
+  markReady(ledger, launched[1].forkId, { ok: true, record: "tests/parser-edge.test.mjs RED ready" });
+  await Promise.resolve();
+  assert.equal(host.wakes.length, 1);
+  assert.match(host.wakes[0], /tests\/parser-core\.test\.mjs RED ready[\s\S]*tests\/parser-edge\.test\.mjs RED ready/);
+
+  // Step 4 & 5: DevOps integrates QA tests and breaks; outer Steward completes /goal and returns to native.
+  assert.equal((await invoke("todo", "dev-integrate", {
+    mode: "sync", role: "devops", task: "Run QA tests and regressions", budget: { kind: "turns", turns: 6 },
+  })).details.result.role, "devops");
+  assert.equal((await invoke("break", "dev-integrate-done", { report: "Both QA suites + regressions green" })).details.result.mode, "dispatch");
+  assert.equal((await invoke("break", "outer-no-scope", {})).details.code, "NO_SCOPE");
+  await executeWrappedGoalTool({ op: "complete" }, ctx, station, nativeGoal);
+  assert.equal(hostGoalCompletions, 1);
+  station.onOfficialGoalUpdated({ id: "goal-gw", status: "completed" }, { enabled: false });
+  assert.equal(station.onSessionStop(ctx), undefined);
+  assert.equal(station.stewardMode(), "native");
 });

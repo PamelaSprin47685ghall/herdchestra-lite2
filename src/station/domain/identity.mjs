@@ -15,8 +15,7 @@ export function buildChildIdentity(spec = {}, deps = {}) {
 		ownScopeId: typeof spec.ownScopeId === "string" ? spec.ownScopeId : null,
 		occam: typeof spec.occam === "string" ? spec.occam : null,
 		invariant: typeof spec.invariant === "string" ? spec.invariant : null,
-		budget:
-			spec.budget && typeof spec.budget === "object" ? { ...spec.budget } : null,
+
 		targets: spec.targets ?? null,
 		childDepth: Number.isInteger(spec.childDepth) ? spec.childDepth : null,
 		agentId: typeof deps.agentId === "string" ? deps.agentId : null,

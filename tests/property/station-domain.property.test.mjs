@@ -10,7 +10,7 @@ import { planLedgerEntry } from "../../src/scope/ledger-entry.mjs";
 import { createState } from "../../src/scope/state.mjs";
 import { serializeStateCore } from "../../src/scope/state-codec.mjs";
 import { planStateEntry, splitState } from "../../src/scope/state-delta.mjs";
-import { forkRemaining, projectCapabilities } from "../../src/station/domain/capabilities.mjs";
+import { projectCapabilities } from "../../src/station/domain/capabilities.mjs";
 import { decideRegister, validateFork, validateForkBatch } from "../../src/station/domain/fork-join.mjs";
 import { childReceiptText, handleForkCall } from "../../src/station/fork-controls.mjs";
 import {
@@ -46,7 +46,6 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 			occam: fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim().length > 0),
 			invariant: fc.string({ minLength: 1, maxLength: 30 }).filter((s) => s.trim().length > 0),
 			profession: fc.string({ minLength: 1, maxLength: 20 }).filter((s) => s.trim().length > 0),
-			budget: arbBudgetMap,
 		});
 		const badItemArb = fc.oneof(
 			fc.constant({}),
@@ -190,12 +189,6 @@ describe("src/station/domain/fork-join — fork 批次校验与原子性 (ST-FOR
 		expect(sent).not.toContain("State machine:");
 		expect(spawned[0].time).toBeUndefined();
 		expect(ledger.forks[ledger.order[0]].timeBudgetMs).toBeUndefined();
-		expect(forkRemaining({
-			budget: { read: 2 },
-			remaining: { read: 1.5 },
-			timeBudgetMs: 60_000,
-			deadlineAt: 1,
-		})).toEqual({ read: "1.5/2" });
 
 		const tight = handleForkCall(
 			{ ...stationFor(sent.length), forkLedgerPort: () => createBracketLedger() },

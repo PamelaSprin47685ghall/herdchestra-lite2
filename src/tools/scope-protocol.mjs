@@ -17,7 +17,7 @@ export const scopeForkParameters = Object.freeze({
 			items: {
 				type: "object",
 				additionalProperties: false,
-				required: ["path", "occam", "invariant", "profession", "n"],
+				required: ["path", "occam", "invariant", "profession"],
 				properties: {
 					path: {
 						type: "string",
@@ -40,16 +40,6 @@ export const scopeForkParameters = Object.freeze({
 						type: "string",
 						description:
 							"Identity of the model in the child; starts with 'You are ' and names a role or a person to emulate.",
-					},
-					n: {
-						type: "number",
-						description: "Estimated ideal turns of work in hand.",
-					},
-					budget: {
-						type: "object",
-						additionalProperties: { type: "number" },
-						description:
-							"Allowed tool turn budgets for the target role. Omit or use an empty object for a manager or a pure-reasoning inspector.",
 					},
 					targets: {
 						type: "array",
@@ -95,7 +85,7 @@ export const scopeReturnParameters = Object.freeze({
 			type: "string",
 			enum: ["seal", "continue", "break"],
 			description:
-				'Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, every forked subscope must be joined first). "continue": rewind and continue with fresh dafny replacing the record (never restores spent turns or budget). "break": degraded early exit—a subscope publishes to its caller and dafny MUST confess what fell short, what stays unresolved, and what the caller must redo; at root "break" rewinds under a dissatisfaction notice instead of finishing. In ABANDONED mode any value publishes immediately.',
+				'Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, every forked subscope must be joined first). "continue": rewind and continue with fresh dafny replacing the record. "break": degraded early exit—a subscope publishes to its caller and dafny MUST confess what fell short, what stays unresolved, and what the caller must redo; at root "break" rewinds under a dissatisfaction notice instead of finishing. In ABANDONED mode any value publishes immediately.',
 		},
 	},
 });

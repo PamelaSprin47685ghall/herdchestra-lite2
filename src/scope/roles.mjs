@@ -141,23 +141,6 @@ export function canActOn(callerRole, targetRole) {
 	return [];
 }
 
-/**
- * The budget keys a role may actually hold. The role rule is strict in the
- * model-facing copy only: funding a tool the role cannot hold buys nothing,
- * so the key is stripped here instead of rejecting the caller's whole batch.
- */
-export function filterRoleBudget(role, budget) {
-	if (!budget || typeof budget !== "object") return {};
-	if (role === ROLE_MANAGER) return {};
-	const out = {};
-	for (const [tool, turns] of Object.entries(budget)) {
-		if (role === ROLE_INSPECTOR && !INSPECTOR_HOST_TOOLS.has(tool)) continue;
-		if (role === ROLE_EDITOR && EXEC_TOOLS.has(tool)) continue;
-		out[tool] = turns;
-	}
-	return out;
-}
-
 /** True when a fork record carries the `reviewer` role. */
 export function isReviewerRecord(record) {
 	if (!record || typeof record !== "object") return false;

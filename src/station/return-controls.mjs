@@ -34,7 +34,7 @@ const messagesOf = (station) =>
  *
  * Unified across Root (depth 0) and Child (depth >= 1):
  * - Oath `continue` -> rewind (`stopLoop: true`) back to birth. A rewind replays
- *   context and the latest report; spent turns and budget stay spent.
+ *   context and the latest report.
  * - Oath `break` -> degraded delivery. Child seals and delivers to parent
  *   (`stopLoop: true`) and reports `degraded: true`; Root rewinds (`stopLoop:
  *   true`) and marks `downgraded: true`, because a downgrade cannot seal Root.

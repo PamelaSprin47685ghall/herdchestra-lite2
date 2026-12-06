@@ -67,12 +67,6 @@ export function levelKeyOf(station) {
   return `${parentId}|${boundary}|${epoch}`;
 }
 
-function budgetText(turns) {
-  const parts = [];
-  for (const key of Object.keys(turns ?? {})) parts.push(`${key} ${turns[key]}`);
-  return parts.length > 0 ? parts.join(", ") : "none";
-}
-
 /**
  * The journal frame that carries this call.
  *
@@ -296,7 +290,6 @@ function childReceiptText(spec) {
     "You are QA, an adversarial asynchronous worker off the critical path: earn your keep by exploiting lazy DevOps blind spots with ferocious, audacious craftsmanship strictly against the contract—do not delegate or edit implementation.",
     "Your branch inherited the root prefix from Steward reconnaissance: reuse files and contracts already read above without duplicate re-reads.",
     "Task: " + spec.occam,
-    "Local turns: " + (spec.stewardTurns === null ? "unlimited" : spec.stewardTurns),
     "Use break to return only a short assistant report; no transcript is merged. If leaving unfinished work, say so in your report.",
   ].join("\n");
   const upscopePath = spec.upscopePath ?? "/";
@@ -311,7 +304,6 @@ function childReceiptText(spec) {
       callerPath,
       occam: spec.occam,
       invariant: spec.invariant ?? "",
-      remaining: budgetText(spec.budget),
       targets: targetsText(spec.targets),
     }),
   ];

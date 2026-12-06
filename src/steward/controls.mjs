@@ -1,17 +1,16 @@
 import { errorResult, textResult } from "../tools/results.mjs";
-import { stewardBudgetSchema, stewardBudgetTurns, stewardPath } from "./budget.mjs";
+import { stewardPath } from "./path.mjs";
 
 export const stewardControls = Object.freeze({
   todo: {
     description: "Run an ordered Lite2 workflow stage (pipeline stages, not a task-type menu): 1) sync steward for thorough pre-branch reconnaissance until the full design, shared contracts, and disjoint files are ready to write; 2) async qa (report only) to author TDD RED tests alongside 3) sync devops executing GREEN; 4) sync devops to integrate once QA reports arrive.",
     parameters: {
-      type: "object", additionalProperties: false, required: ["mode", "role", "task", "budget"],
+      type: "object", additionalProperties: false, required: ["mode", "role", "task"],
       properties: {
         mode: { type: "string", enum: ["async", "sync"] },
         task: { type: "string", minLength: 1 },
         role: { type: "string", enum: ["steward", "qa", "devops"] },
         path: { type: "string", description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope." },
-        budget: stewardBudgetSchema,
       },
     },
   },
@@ -49,15 +48,12 @@ export async function executeStewardControl(name, args, station, { dispatch, del
       if (!task || !["sync", "async"].includes(args?.mode)) {
         return errorResult("INVALID_TODO", "Provide a task and choose async or sync.");
       }
-      const turns = stewardBudgetTurns(args.budget);
-      if (turns === undefined) return errorResult("INVALID_BUDGET", 'Use {kind:"turns",turns:N} or {kind:"unlimited"}.');
       if (args.mode === "sync") {
         if (!["steward", "devops"].includes(args.role)) {
           return errorResult("INVALID_TODO", "Sync requires steward or devops, without a job path.");
         }
         const phase = args.role === "devops" ? "develop" : "investigate";
         if (!station.investigate(phase)) return errorResult("SCOPE_BUSY", "Cannot start another scope.");
-        station.setAllowance?.(turns);
         station.resetGuide?.();
         const text = phase === "develop"
           ? "Entered sync DevOps in this same session: every earlier read, grep, and tool result from Steward investigation above is STILL live in your context. Do NOT re-read unchanged files on turn 1 or repeat bare read calls; edit directly from the lines already in context, and read only specific omitted line ranges (path:start-end or :raw) when an earlier bare read folded a function body. Async QA reports wait until break."
@@ -71,7 +67,7 @@ export async function executeStewardControl(name, args, station, { dispatch, del
       }
       // The ticket must register before launching. The registration owns the
       // park race; there is no await between allocating the slot and launch.
-      return await dispatch({ task, path: args.path, turns });
+      return await dispatch({ task, path: args.path });
     }
 
     if (role === "steward" && !["investigate", "develop"].includes(phase)) return noScope();

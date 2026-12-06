@@ -13,10 +13,6 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
   const worker = station.forkOwnerId() !== null;
   const facade = {
     ...flight, role: () => (worker ? "worker" : "steward"),
-    setAllowance(turns) {
-      station.stewardAllowance.reset(turns);
-      station.stewardPanhandle = false;
-    },
     resetGuide() {
       station.resetStewardGuide?.();
     },
@@ -26,10 +22,9 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
     if (reports) return { content: [{ type: "text", text: reports }], details: { result: { ready: true, reports } } };
   }
   return executeStewardControl(name, args, facade, {
-    dispatch: async ({ task, path, turns }) => {
+    dispatch: async ({ task, path }) => {
       const reply = await forkTicket(station, callId, { forks: [{
         path, occam: task, invariant: "Return concise evidence; do not delegate.",
-        stewardTurns: turns,
       }] }, ctx, {}, frameId);
       // Return the public job label, not internal ledger ids or legacy receipts.
       const result = reply?.details?.result;

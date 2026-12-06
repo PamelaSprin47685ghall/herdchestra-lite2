@@ -14,7 +14,6 @@ import { createHostBag } from "../../host-omp/src/activation/index.mjs";
 import { createEngine, ENGINE_ONLY_HOST_KEYS, HOST_CONTRACT } from "../../src/engine.mjs";
 import { MAIN_AGENT, READ_WRITE_SUBAGENT } from "../../src/core/policy.mjs";
 import {
-	chargeBranch,
 	createBracketLedger,
 	registerFork,
 } from "../../src/scope/index.mjs";
@@ -126,38 +125,4 @@ test("a bound fork identity classifies the station as a writable subagent", () =
 		sessionView: () => ({ branch: () => [], agent: null }),
 	};
 	expect(SessionStation.prototype.policy.call(root, {})).toBe(MAIN_AGENT);
-});
-
-test("the child's identity spends the child's budget, never the root's", () => {
-	const ledger = createBracketLedger();
-	expect(
-		registerFork(ledger, {
-			forkId: "fork_x",
-			ownerId: "root",
-			levelKey: "root|0|0",
-			occam: "child work",
-			invariant: "child budget stays isolated",
-			depth: 0,
-			budget: { read: 2 },
-		}).ok,
-	).toBe(true);
-
-	const child = chargeBranch({}, ledger, {
-		ownerId: "fork_x",
-		toolCallId: "call-1",
-		toolName: "read",
-		beatTools: [],
-	});
-	expect(child.ok).toBe(true);
-
-	// The root owns no record and therefore no turns: the same call at the
-	// root is refused. This is why a lost identity made every child tool fail.
-	const root = chargeBranch({}, ledger, {
-		ownerId: null,
-		toolCallId: "call-2",
-		toolName: "read",
-		beatTools: [],
-	});
-	expect(root.ok).toBe(false);
-	expect(root.code).toBe("ROOT_HAS_NO_BUDGET");
 });

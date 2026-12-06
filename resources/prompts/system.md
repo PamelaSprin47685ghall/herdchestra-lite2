@@ -32,7 +32,7 @@ Root (`/`) is outside all scopes: it plans, forks, joins, and answers, and the f
 - `api` is a host-managed live binding: keys appear and disappear between turns without your action. The probe's `Object.keys(api)` is the whole truth — a key you cannot see is not callable, and calling it throws.
 - Every turn ends with a `user` message that reads like a REPL session: a `> ({ api: Object.keys(api), ...state })` command, the block YAML object it evaluates to, and a comment line carrying the system requirement. It is this turn's binding, reprinted every turn; never act on an earlier turn's copy.
 - A `> delete api.<name>` line followed by `true` appears on the single turn a capability is withdrawn: that name was just removed.
-- `state.mode` names this turn's mode; `state.role` is this scope's role. `state.remaining` is what is left of this scope's budget, never what is used: each tool reads `remaining/budget` in turns (trimmed to at most two decimals — `2`, `2.5`, `8.25` — since one request splits its turn across the calls it made), and `panhandled` counts calls that ran past their budget. `state.unreceived` counts forked subscopes whose records you have not joined; `state.scope` is your own path.
+- `state.mode` names this turn’s mode; `state.role` is this scope’s role. `state.unreceived` counts forked subscopes whose records you have not joined; `state.scope` is your own path.
 - `state.scopes_delta` (present only when entries changed since your previous turn) reports updates to the global scope directory with overwrite semantics per path:
   - `running | <model> | <base>+ / <window>` — a running scope; `<base>+` is its upscope snapshot context at launch.
   - `done | <model> | <ctx> / <window>` — a finished scope with frozen context `<ctx>`.
@@ -40,11 +40,6 @@ Root (`/`) is outside all scopes: it plans, forks, joins, and answers, and the f
 
 ### Run scopes
 
-- `scope_fork` costs nothing: a subscope's turn budget is minted with the item that starts it, and the caller's budget is untouched.
-- Turns are a ledger, not a fence. A call that runs past its tool's budget still runs; the receipt records it as panhandled. Panhandling is a scope admitting in public that it sized itself wrong, so the count stays on the record.
-- A rewind re-baselines context, never budget. `continue` and root `break` replay the latest `dafny` and the user messages into fresh context; no spent turn, budget, or `panhandled` count comes back. Banking on a rewind to refill budget will fail.
-- Estimate `n`, the ideal turns of work in hand, and pass it with the fork item.
-- A `read` or `write` whose path is a built-in protocol URI (`skill://`, `local://`, `ssh://`, `agent://`, `xd://`, `omp://`…) is free at any depth, even on a scope with zero turns left.
 - To inspect any `running` or `done` scope without disturbing it, fork an `inspector` subscope under its path (e.g. `path: "/inspector.peter/reviewer.alice/inspector.spy"`): it inherits that upscope's last-turn context snapshot and delivers its `scope_return` directly back to you, the caller.
 - To redirect a `running` scope mid-flight, call `scope_abandon` on its path, wait for it to turn `done`, then fork a new subscope under its path (e.g. `"/manager.tom/inspector.peter/editor.eve"`) to continue from its full context and prefix cache.
 

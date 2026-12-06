@@ -1,6 +1,6 @@
 // Keep each request's skill receipt in the journal, live history, and output.
 // A receipt belongs to one exact message prefix. Repeated context hooks reuse
-// the committed receipt, including its clock and budget text.
+// the committed receipt, including its clock.
 
 import { createHash } from "node:crypto";
 import { messagesOf } from "./adapter.mjs";

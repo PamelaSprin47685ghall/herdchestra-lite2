@@ -1,5 +1,5 @@
-// Property-based tests for src/scope ledger, codec, delta, accounting,
-// panhandle, return-nudge, usage-ledger memo, and bracket FSM (审计.md §3 & §9).
+// Property-based tests for src/scope ledger, codec, and delta,
+// return-nudge, usage-ledger memo, and bracket FSM (审计.md §3 & §9).
 
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -20,9 +20,8 @@ import {
 	RUNNING,
 	takeReady,
 } from "../../src/scope/ledger-brackets.mjs";
-import { applyCharge, forkOf } from "../../src/scope/ledger-charge.mjs";
+import { forkOf } from "../../src/scope/ledger-charge.mjs";
 import { restoreLedger, restoreLedgerChecked, serializeLedger } from "../../src/scope/ledger-serialize.mjs";
-import { grantBudget, MAX_PANHANDLES, notePanhandled, panhandleCount } from "../../src/scope/panhandle.mjs";
 import { editRecord } from "../../src/scope/record-mutation.mjs";
 import {
 	MAX_RETURN_NUDGES,
@@ -42,15 +41,11 @@ import {
 	mapOfArraysOps,
 } from "../../src/scope/state-delta.mjs";
 import {
-	beatShares,
 	internalScheme,
-	isFreeCall,
-	isFreeTool,
 	isInternalUriCall,
-	normalizeBudget,
 } from "../../src/scope/turns.mjs";
 import { createUsageLedger } from "../../src/scope/usage-ledger.mjs";
-import { arbBudgetMap, arbNonRootScopePath, arbSimpleMessage } from "../helpers/arbitraries.mjs";
+import { arbNonRootScopePath, arbSimpleMessage } from "../helpers/arbitraries.mjs";
 
 function regSpec(overrides = {}) {
 	return {
@@ -69,9 +64,8 @@ function regSpec(overrides = {}) {
 // ---------------------------------------------------------------------------
 // 3.1 Codec, Delta, Charging, BeatShares, Memo (LD-01 .. LD-12)
 // ---------------------------------------------------------------------------
-describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", () => {
-	test("broadcast is free for every active scope role and restricted in terminal modes", () => {
-		expect(isFreeCall("scope_broadcast", { assumption: "fact" })).toBe(true);
+describe("src/scope — 编解码、差分不变量 (LD-01..LD-12)", () => {
+	test("broadcast is available for every active scope role and restricted in terminal modes", () => {
 		expect(projectCapabilities({ role: "manager" }).tools).toContain("scope_broadcast");
 		for (const role of ["manager", "reviewer", "editor", "inspector"]) {
 			expect(projectCapabilities({ isChild: true, role }).tools).toContain("scope_broadcast");
@@ -170,81 +164,7 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 		);
 	});
 
-	test("LD-04 & LD-05: applyCharge 幂等且满足 remaining + spent === budget 守恒", () => {
-		fc.assert(
-			fc.property(
-				fc.integer({ min: 1, max: 20 }),
-				fc.array(
-					fc.record({
-						callId: fc.constantFrom("c1", "c2", "c3", "c4", "c5"),
-						amount: fc.integer({ min: 1, max: 100 }).map((cents) => cents / 100),
-					}),
-					{ minLength: 1, maxLength: 15 },
-				),
-				(initialBudget, charges) => {
-					const ledger = createBracketLedger();
-					const reg = registerFork(ledger, regSpec({ budget: { read: initialBudget } }));
-					expect(reg.ok).toBe(true);
 
-					for (const ch of charges) {
-						const before = forkOf(ledger, "f1");
-						const remBefore = before.remaining.read ?? 0;
-
-						applyCharge(ledger, "f1", {
-							tool: "read",
-							amount: ch.amount,
-						});
-						const after = forkOf(ledger, "f1");
-						const spentAfter = after.spent.read ?? 0;
-						const remAfter = after.remaining.read ?? 0;
-
-						// Conservation: remaining + spent === budget
-						expect(Math.abs(remAfter + spentAfter - initialBudget)).toBeLessThan(1e-6);
-						// Remaining never increases and never goes negative
-						expect(remAfter).toBeLessThanOrEqual(remBefore + 1e-9);
-						expect(remAfter).toBeGreaterThanOrEqual(0);
-					}
-				},
-			),
-			{ numRuns: 300 },
-		);
-	});
-
-	test("LD-06 (含 R-01 边界): beatShares 非免费工具份额和精确为 1.00，免费工具排除，apply_patch 归并到 edit", () => {
-		const nonFreeTools = ["read", "grep", "find", "ls", "edit", "apply_patch", "write", "bash", "python"];
-		const freeTools = ["scope_fork", "scope_join", "scope_return", "scope_abandon", "scope_broadcast", "ask", "wait"];
-
-		fc.assert(
-			fc.property(
-				fc.array(
-					fc.record({
-						name: fc.constantFrom(...nonFreeTools, ...freeTools),
-						input: fc.constant({}),
-					}),
-					{ minLength: 1, maxLength: 12 },
-				),
-				(items) => {
-					const shares = beatShares(items);
-					const keys = Object.keys(shares);
-					expect(keys.includes("apply_patch")).toBe(false);
-					for (const k of keys) {
-						expect(isFreeTool(k)).toBe(false);
-						expect(shares[k]).toBeGreaterThanOrEqual(0.01);
-					}
-					const hasChargeable = items.some((it) => !isFreeCall(it.name, it.input));
-					if (!hasChargeable) {
-						expect(keys).toEqual([]);
-					} else {
-						const sumCents = Math.round(
-							Object.values(shares).reduce((acc, v) => acc + v, 0) * 100,
-						);
-						expect(sumCents).toBe(100);
-					}
-				},
-			),
-			{ numRuns: 500 },
-		);
-	});
 
 	test("LD-09: editRecord 回调抛错时仍标记记录脏（不留陈旧快照）", () => {
 		fc.assert(
@@ -355,65 +275,8 @@ describe("src/scope — 编解码、差分与计费不变量 (LD-01..LD-12)", ()
 // ---------------------------------------------------------------------------
 // 3.2 Panhandle, Return Nudge, Restore (LD-16 .. LD-19)
 // ---------------------------------------------------------------------------
-describe("src/scope — 乞讨预算、回合轻推与恢复校验 (LD-16..LD-19)", () => {
-	test("LD-16: grantBudget 验证-提交原子性，非法输入零变异，仅支持回合预算", () => {
-		fc.assert(
-			fc.property(
-				fc.integer({ min: 1, max: 10 }),
-				(addRead) => {
-					const ledger = createBracketLedger();
-					registerFork(
-						ledger,
-						regSpec({
-							budget: { read: 2 },
-						}),
-					);
-					const rec = forkOf(ledger, "f1");
-					const beforeBad = structuredClone(rec);
+describe("src/scope — 回合轻推与恢复校验 (LD-16..LD-19)", () => {
 
-					// Free tool grant and seconds-only grant must fail atomically with zero mutation
-					const bad = grantBudget(rec, { tools: { scope_fork: 5 } });
-					expect(bad.ok).toBe(false);
-					expect(rec).toEqual(beforeBad);
-
-					const badTime = grantBudget(rec, { seconds: 60 });
-					expect(badTime.ok).toBe(false);
-					expect(badTime.code).toBe("GRANT_EMPTY");
-					expect(rec).toEqual(beforeBad);
-
-					// Valid grant updates budget and remaining turn counts
-					const ok = grantBudget(rec, { tools: { read: addRead } });
-					expect(ok.ok).toBe(true);
-					expect(rec.budget.read).toBe(2 + addRead);
-					expect(rec.remaining.read).toBe(2 + addRead);
-				},
-			),
-			{ numRuns: 200 },
-		);
-	});
-
-	test("LD-17: notePanhandled 单调递增、16 条窗口、窗口内同 callId 幂等", () => {
-		fc.assert(
-			fc.property(
-				fc.array(fc.constantFrom("c1", "c2", "c3", "c4", "c5", "c6"), { minLength: 1, maxLength: 30 }),
-				(callIds) => {
-					const ledger = createBracketLedger();
-					registerFork(ledger, regSpec({ budget: { read: 1 } }));
-					const rec = forkOf(ledger, "f1");
-
-					let prevTotal = 0;
-					for (const cid of callIds) {
-						notePanhandled(rec, "read", { callId: cid });
-						const cur = panhandleCount(rec).count;
-						expect(cur).toBeGreaterThanOrEqual(prevTotal);
-						expect(rec.panhandles.length).toBeLessThanOrEqual(MAX_PANHANDLES);
-						prevTotal = cur;
-					}
-				},
-			),
-			{ numRuns: 200 },
-		);
-	});
 
 	test("LD-18: takeReturnNudge 最多成功 2 次，resetReturnNudges 清零", () => {
 		fc.assert(
@@ -619,19 +482,21 @@ describe("src/scope/ledger-brackets — fc.commands 状态机模型对拍 (LD-01
 		);
 	});
 
-	test("normalizeBudget 幂等且合并 apply_patch 到 edit", () => {
-		fc.assert(
-			fc.property(arbBudgetMap, (raw) => {
-				const once = normalizeBudget(raw);
-				const twice = normalizeBudget(once);
-				expect(twice).toEqual(once);
-				expect("apply_patch" in once).toBe(false);
-				const expectedEdit = (raw.edit ?? 0) + (raw.apply_patch ?? 0);
-				if (expectedEdit > 0 || "edit" in raw || "apply_patch" in raw) {
-					expect(once.edit ?? 0).toBe(expectedEdit);
-				}
-			}),
-			{ numRuns: 300 },
-		);
+});
+
+test("pre-17.1 ledger snapshots retain unfinished reports and discard obsolete work accounting", () => {
+	const ledger = createBracketLedger();
+	expect(registerFork(ledger, regSpec()).ok).toBe(true);
+	const snapshot = serializeLedger(ledger);
+	const legacy = JSON.parse(JSON.stringify(snapshot));
+	Object.assign(legacy.forks.f1, {
+		budget: { read: 1 }, spent: { read: 1 }, remaining: { read: 0 },
+		stewardTurns: 1, panhandles: [{ tool: "read" }], panhandleTotal: 1, panhandleTools: ["read"],
 	});
+	const recovered = restoreLedger(legacy);
+	expect(forkOf(recovered, "f1").status).toBe(READY);
+	expect(forkOf(recovered, "f1").outcome).toBe("failed");
+	for (const key of ["budget", "spent", "remaining", "stewardTurns", "panhandles", "panhandleTotal", "panhandleTools"]) {
+		expect(Object.hasOwn(serializeLedger(recovered).forks.f1, key)).toBe(false);
+	}
 });

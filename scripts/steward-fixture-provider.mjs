@@ -10,19 +10,19 @@ const asyncFixture = process.env.LITE2_FIXTURE_CASE === "async";
 const goalFixture = process.env.LITE2_FIXTURE_CASE === "goal";
 const nativeFixture = process.env.LITE2_FIXTURE_CASE === "native";
 const script = goalFixture ? [["goal", { op: "complete" }]] : nativeFixture ? [["bash", { command: "ls" }]] : asyncFixture ? [
-  ["todo", { mode: "async", role: "qa", path: "/parser/alpha", task: "Produce worker report ALPHA.", budget: { kind: "turns", turns: 16 } }],
-  ["todo", { mode: "async", role: "qa", path: "/parser/beta", task: "Produce worker report BETA.", budget: { kind: "unlimited" } }],
+  ["todo", { mode: "async", role: "qa", path: "/parser/alpha", task: "Produce worker report ALPHA." }],
+  ["todo", { mode: "async", role: "qa", path: "/parser/beta", task: "Produce worker report BETA." }],
   ["goal", { op: "complete" }],
 ] : [
-  ["todo", { mode: "sync", role: "steward", task: "Opt in to the Steward test.", budget: { kind: "turns", turns: 12 } }],
+  ["todo", { mode: "sync", role: "steward", task: "Opt in to the Steward test." }],
   ["break", {}],
   ["bash", { command: "printf 'fixture allowed bash'" }],
   ["read", { path: "README.md", limit: 6 }],
   ["grep", { pattern: "Herdchestra Lite2", path: "README.md" }],
-  ["todo", { mode: "sync", role: "steward", task: "Investigate the fake fixture.", budget: { kind: "turns", turns: 12 } }],
+  ["todo", { mode: "sync", role: "steward", task: "Investigate the fake fixture." }],
   ["write", { path: process.env.LITE2_FIXTURE_WRITE ?? "/tmp/lite2-fixture-should-not-write", content: "must not run" }],
   ["break", {}],
-  ["todo", { mode: "sync", role: "devops", task: "Write the disposable integration witness.", budget: { kind: "turns", turns: 9 } }],
+  ["todo", { mode: "sync", role: "devops", task: "Write the disposable integration witness." }],
   ["write", { path: process.env.LITE2_FIXTURE_DEVOPS, content: "devops integration witness" }],
   ["break", {}],
   ["goal", { op: "complete" }],
@@ -61,7 +61,7 @@ export default function activate(pi) {
       const artifactDir = process.env.LITE2_FIXTURE_ARTIFACT_DIR;
       const artifact = id => join(artifactDir ?? "/tmp", `qa-${id}.mjs`);
       const integrationSteps = [
-        ["todo", { mode: "sync", role: "devops", task: "Integrate the actual QA tests.", budget: { kind: "turns", turns: 11 } }],
+        ["todo", { mode: "sync", role: "devops", task: "Integrate the actual QA tests." }],
         ["bash", { command: `node "${artifact("ALPHA")}" && node "${artifact("BETA")}"` }],
         ["break", {}],
       ];

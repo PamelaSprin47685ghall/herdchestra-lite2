@@ -12,18 +12,16 @@ import {
 import { decideAbandon, decideAbandonRequest } from "../../scope/abandon.mjs";
 import { findScopeByPath, resolveForkPath } from "../../scope/path.mjs";
 import { coerceComplex, isPlainObject } from "../../core/primitives.mjs";
-import { normalizeBudget, validBudget } from "../../scope/turns.mjs";
 import { normalizeTargets, validTargets } from "../../scope/targets.mjs";
 import {
 	ROLE_REVIEWER,
 	canActOn,
-	filterRoleBudget,
 	roleOfPath,
 	roleOfSegment,
 	runningReviewer,
 } from "../../scope/roles.mjs";
 import { resolveModelSelector } from "../../scope/model-selector.mjs";
-import { stewardPath } from "../../steward/budget.mjs";
+import { stewardPath } from "../../steward/path.mjs";
 import { modelKey } from "../models.mjs";
 import { trimText } from "../messages.mjs";
 
@@ -125,17 +123,6 @@ export function validateFork(args) {
 	if (occam === "") return { ok: false, code: "INVALID_OCCAM" };
 	const invariant = trimText(item.invariant);
 	if (invariant === "") return { ok: false, code: "INVALID_INVARIANT" };
-	// A budget is optional: a manager holds no host tool, and a pure-reasoning
-	// inspector may need none. The role check happens in `decideRegister`, once
-	// the path names the role.
-	const budgetRaw = coerceComplex(item.budget);
-	const hasBudget =
-		Object.hasOwn(item, "budget") && budgetRaw !== undefined && budgetRaw !== null;
-	if (hasBudget && !validBudget(budgetRaw)) {
-		return { ok: false, code: "INVALID_BUDGET" };
-	}
-	const budget = hasBudget ? normalizeBudget(budgetRaw) : {};
-	if (hasBudget && !validBudget(budget)) return { ok: false, code: "INVALID_BUDGET" };
 	// Targets are optional too; `editor` must supply concrete files, checked
 	// once the role is known.
 	const targetsRaw = coerceComplex(item.targets);
@@ -163,10 +150,7 @@ export function validateFork(args) {
 		occam,
 		invariant,
 		profession,
-		budget,
 		targets: hasTargets ? normalizeTargets(targetsRaw) : [],
-		// The caller's own turn estimate; a manager's empty budget uses it.
-		n: Number.isInteger(item.n) && item.n > 0 ? item.n : 0,
 		model: typeof item.model === "string" ? item.model.trim() : null,
 	};
 }
@@ -184,15 +168,9 @@ export function validateForkBatch(args, { flat = false } = {}) {
 	const items = [];
 	for (let index = 0; index < batch.length; index += 1) {
 		const raw = batch[index];
-		const item = flat && raw && (!stewardPath(raw.path)
-			|| !(raw.stewardTurns === null || Number.isSafeInteger(raw.stewardTurns) && raw.stewardTurns > 0))
-			? { ok: false, code: !stewardPath(raw.path) ? "INVALID_PATH" : "INVALID_BUDGET" }
+		const item = flat && !stewardPath(raw?.path)
+			? { ok: false, code: "INVALID_PATH" }
 			: validateFork(raw);
-		if (flat && item.ok) {
-			item.stewardTurns = raw.stewardTurns;
-			item.budget = {};
-			delete item.n;
-		}
 		if (!item.ok) return { ok: false, code: item.code, index };
 		items.push(item);
 	}
@@ -278,10 +256,7 @@ export function decideRegister({
 		batchPaths.add(pathLower);
 
 		// The name is the privilege. The caller may only open an equal or narrower
-		// role, and one `reviewer` runs globally at a time. The editor-targets and
-		// budget rules are strict in the model-facing copy only: targets pass
-		// through as declared, and budget keys the role cannot hold are stripped
-		// instead of rejecting the batch.
+		// role, and one `reviewer` runs globally at a time. Targets pass through as declared.
 		const role = flat ? "qa" : roleOfSegment(resolved.name);
 		if (!role) {
 			return { ok: false, code: "INVALID_PATH", index, path: resolved.path };
@@ -309,7 +284,6 @@ export function decideRegister({
 				};
 			}
 		}
-		if (!flat) item = { ...item, budget: filterRoleBudget(role, item.budget) };
 
 		let upscopeId = null;
 		let upscopePath = "/";

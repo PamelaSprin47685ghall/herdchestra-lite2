@@ -206,8 +206,6 @@ await check("scope_fork refuses without a child spawner", async () => {
 						occam: "SEQ\n  read src/probe.mjs\n  return findings",
 						invariant: "read-only probe; report exact path and line numbers",
 						profession: "You are a probe engineer.",
-						n: 1,
-						budget: { read: 1 },
 						targets: ["src/probe.mjs"],
 					},
 				],

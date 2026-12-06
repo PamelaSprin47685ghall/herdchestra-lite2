@@ -194,9 +194,6 @@ interface ScopeForkItem {
 	/** Dense, terse assertions of edge cases, constraints, and forbidden shortcuts. */
 	invariant: string;
 	profession: string;
-	n: number;
-	/** Allowed tool turn budgets for the target role. Omit or {} for a manager and a pure-reasoning inspector. */
-	budget?: Record<string, number>;
 	/** Required concrete file paths for editor; optional descriptive or exploratory targets for other roles. */
 	targets?: string[];
 	/** Optional override; omit or null to inherit upscope's model + thinking level (reuses prompt prefix cache). */
@@ -269,7 +266,7 @@ interface ScopeBroadcastResult {
 interface ScopeReturnArgs {
 	/** Fresh, dense Dafny-style pseudocode: assertions and evidence, not a program or prose summary. */
 	dafny: string;
-	/** Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, receive every forked subscope first). "continue": rewind with fresh dafny; a rewind replays context only and never restores spent turns or budget. "break": degraded early exit—a non-root scope seals and dafny MUST confess the shortfall, while root rewinds under the user's dissatisfaction note. Ignored in ABANDONED mode (always publishes without rewinding). */
+	/** Required in normal mode. "seal": take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing (at root, receive every forked subscope first). "continue": rewind with fresh dafny; a rewind replays context only. "break": degraded early exit—a non-root scope seals and dafny MUST confess the shortfall, while root rewinds under the user's dissatisfaction note. Ignored in ABANDONED mode (always publishes without rewinding). */
 	signed_sealed_hands_off_nothing_left_on_the_table?:
 		| "seal"
 		| "continue"
@@ -288,8 +285,6 @@ interface ScopeReturnArgs {
 	scope: string;
 	autopilot?: boolean;
 	canStop?: boolean;
-	/** Subscope only: what is left, never what is used. Tools as "remaining/budget"; panhandled only when nonzero. */
-	remaining?: Record<string, string | number>;
 	unreceived: number;
 	/** Global directory delta since your previous turn (overwrite semantics per path): "running | model | base+ / window" or "done | model | ctx / window". Omitted when unchanged. */
 	scopes_delta?: Record<string, string>;
@@ -363,7 +358,7 @@ declare interface Api {${[...controlMethods, ...methods].join("\n")}
 
 /**
  * Read-only snapshot of the session state machine, passed fresh into every
- * evaluation. Use it instead of hardcoding sibling paths or budgets.
+ * evaluation. Use it instead of hardcoding sibling paths.
  */
 declare const state: ScopeState;`);
 

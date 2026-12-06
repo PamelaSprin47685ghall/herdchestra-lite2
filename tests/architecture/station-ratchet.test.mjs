@@ -143,12 +143,10 @@ describe("capability projection ratchet", () => {
 
 // Ticket Station Method, applied to the new tool: the js ticket awaits, the
 // station never does. `beginJsCall` produces the frozen projection,
-// `finishJsCall` settles the beat, and the request translation only queues and
-// hands back a Promise — all four are plain synchronous methods.
+// and the request translation hands back a Promise. The station stays synchronous.
 describe("the js call seam is synchronous", () => {
 	for (const name of [
 		"beginJsCall",
-		"finishJsCall",
 		"capabilitySnapshot",
 		"forkRegistry",
 		"noteSnapshotLeaf",

@@ -16,7 +16,7 @@ import {
   registerRecord,
 } from "./ledger-cache.mjs";
 
-import { changed, copyCounts, failure, forkOf, isDepth, isNonEmptyString, put, validBudget } from "./ledger-charge.mjs";
+import { changed, failure, forkOf, isDepth, isNonEmptyString, put } from "./ledger-charge.mjs";
 
 
 export { markLedgerStructDirty, markRecordDirty, touchRecord } from "./ledger-cache.mjs";
@@ -186,9 +186,6 @@ export function registerFork(ledger, spec) {
   if (!isDepth(s.depth)) {
     return failure("INVALID_DEPTH", "depth must be a non-negative integer.");
   }
-  if (s.budget !== undefined && !validBudget(s.budget)) {
-    return failure("INVALID_BUDGET", "The `budget` field must be a plain object of non-negative turns.");
-  }
   const upscopePath =
     typeof s.upscopePath === "string" && s.upscopePath.startsWith("/")
       ? s.upscopePath
@@ -215,10 +212,6 @@ export function registerFork(ledger, spec) {
       ? s.callerPath
       : "/";
   const levelKey = isNonEmptyString(s.levelKey) ? s.levelKey : "";
-  const budget = copyCounts(s.budget ?? {});
-  const remaining = copyCounts(budget);
-  const spent = {};
-  for (const tool of Object.keys(budget)) put(spent, tool, 0);
   const startedAt = Number.isFinite(s.startedAt) ? s.startedAt : null;
   ledger.seq += 1;
   ledger.dirSeq = (Number.isInteger(ledger.dirSeq) ? ledger.dirSeq : 0) + 1;
@@ -231,7 +224,7 @@ export function registerFork(ledger, spec) {
     forkId: s.forkId,
     scopeId,
     // The name encodes the role; a bare legacy id has none.
-    ...(Object.hasOwn(s, "stewardTurns") ? { role: "qa", stewardTurns: s.stewardTurns } : role ? { role } : {}),
+    ...(s.flat === true ? { role: "qa" } : role ? { role } : {}),
     path,
     upscopeId,
     upscopePath,
@@ -286,11 +279,6 @@ export function registerFork(ledger, spec) {
     outcome: null,
     reason: null,
     reparentedFrom: null,
-    // The branch's own account. A fork spec is the only place a branch's budget
-    // is born; the parent's budget never funds it and never shrinks for it.
-    budget,
-    remaining,
-    spent,
     startedAt,
   };
   registerRecord(ledger, record);
@@ -375,7 +363,7 @@ export function markReady(ledger, forkId, outcome = {}) {
  * ledger baseline re-serialized the whole delivered transcript, so a long
  * session's journal grew with the square of its own history.
  *
- * Only the body goes. `occam`, `targets`, `budget`, snapshot metadata and the
+ * Only the body goes. `occam`, `targets`, snapshot metadata and the
  * outcome stay for directory display and downstream spy forks.
  */
 export function releaseRecordText(ledger, forkId) {

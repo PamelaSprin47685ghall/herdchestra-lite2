@@ -63,7 +63,7 @@ const JS_DESCRIPTION =
 	"The set of methods actually bound this turn is printed in the trailing REPL probe; a method absent there does not exist at runtime.";
 
 const FORK_DESCRIPTION =
-	"Fork one or more subscopes in a single call. Each path ends in <role>.<name>; a bare name is relative to this scope, and a relative or absolute path may place the child under any existing upscope whose last-turn snapshot it inherits. Each fork requires dense `occam` (minimal occam CSP pseudocode) and dense `invariant` (terse assertions of edge cases and constraints, not prose). Privilege narrows monotonically (manager > reviewer > editor > inspector); an editor needs concrete targets, and a second running reviewer fails closed. Forking costs no caller budget. Nothing waits: receive records with scope_join.";
+	"Fork one or more subscopes in a single call. Each path ends in <role>.<name>; a bare name is relative to this scope, and a relative or absolute path may place the child under any existing upscope whose last-turn snapshot it inherits. Each fork requires dense `occam` (minimal occam CSP pseudocode) and dense `invariant` (terse assertions of edge cases and constraints, not prose). Privilege narrows monotonically (manager > reviewer > editor > inspector); an editor needs concrete targets, and a second running reviewer fails closed. Nothing waits: receive records with scope_join.";
 
 const JOIN_DESCRIPTION =
 	"Receive one finished subscope record that this scope forked, FIFO. Call it as the first tool call of a turn. It waits while a child is still running; other subscopes keep running and a user message ends the wait. The record is history only: do not re-execute it. craftsmanship disables the reviewer-only async short circuit and may block.";
@@ -209,9 +209,8 @@ export function createTools({ stationFor, tickets, stewardControl = null }) {
 				signal ?? null,
 				toolCallId,
 			);
-			const rendered = steward14 ? result : renderControlContent(result);
-			const advice = steward14 && name === "todo" ? station.stewardAdvice?.() : null;
-			return advice ? { ...rendered, content: [...rendered.content, { type: "text", text: advice }] } : rendered;
+
+			return steward14 ? result : renderControlContent(result);
 		},
 	});
 	if (steward14) {

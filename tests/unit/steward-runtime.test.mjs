@@ -51,16 +51,15 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   assert.equal(station.prepareRequest(ctx, null, { prefix: [], pending: [] }), null);
   assert.equal(station.onSessionStop(ctx), undefined);
   const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
-  const invalid = await invoke("todo", "invalid", { mode: "sync", role: "steward", task: "missing budget" });
+  const invalid = await invoke("todo", "invalid", { mode: "sync", role: "steward", task: "" });
   assert.equal(invalid.isError, true);
   assert.equal(station.stewardMode(), "native");
   assert.equal((await invoke("break", "not-in-scope", {})).details.code, "NO_SCOPE");
-  const call = await invoke("todo", "one", { mode: "sync", role: "steward", task: "inspect", budget: { kind: "turns", turns: 5 } });
+  const call = await invoke("todo", "one", { mode: "sync", role: "steward", task: "inspect" });
   assert.equal(call.details.result.mode, "sync");
   assert.equal(station.stewardMode(), "investigate");
-  assert.equal(station.stewardAllowance.snapshot().remaining, 5);
   station.noteScopeRequest();
-  assert.equal(station.stewardAllowance.snapshot().remaining, 4);
+  assert.equal(Object.hasOwn(station.projectionFor(ctx).state, "localTurns"), false);
   assert.match(station.onSessionStop(ctx)?.additionalContext ?? "", /Use break to exit/);
   assert.ok(!station.projectionFor(ctx).tools.includes("continue"));
   const finish = await invoke("js", "two", { code: "await api.break({})" });
@@ -106,18 +105,16 @@ test("flat todo sends two independent async jobs to the real fork ticket", async
   station.forkWindowPort = () => 200000;
   station.forkMeasuredBasePort = () => 1000;
   const todo = host.tools.get("todo");
-  const a = await todo.execute("async-a", { mode: "async", role: "qa", path: "/parser/one", task: "test one", budget: { kind: "turns", turns: 13 } }, null, null, ctx);
-  const b = await todo.execute("async-b", { mode: "async", role: "qa", path: "/parser/two", task: "test two", budget: { kind: "unlimited" } }, null, null, ctx);
+  const a = await todo.execute("async-a", { mode: "async", role: "qa", path: "/parser/one", task: "test one" }, null, null, ctx);
+  const b = await todo.execute("async-b", { mode: "async", role: "qa", path: "/parser/two", task: "test two" }, null, null, ctx);
   assert.equal(a.details.result?.started, true, JSON.stringify(a));
   assert.equal(b.details.result?.started, true, JSON.stringify(b));
   assert.equal(launched.length, 2);
   assert.deepEqual(launched.map(job => job.path), ["/parser/one", "/parser/two"]);
-  assert.deepEqual(launched.map(job => ledger.forks[job.forkId].stewardTurns), [13, null]);
   assert.ok(launched.every(job => !/scope_join|reviewer|invariant/.test(job.receipt)));
-  assert.match(launched[0].receipt, /Local turns: 13/);
   for (let i = 2; i < 11; ++i) {
     const next = await todo.execute("qa-" + i, { mode: "async", role: "qa", path: "/parser/qa" + i,
-      task: "additional independent test", budget: { kind: "turns", turns: i } }, null, null, ctx);
+      task: "additional independent test" }, null, null, ctx);
     assert.equal(next.details.result?.started, true, JSON.stringify(next));
   }
   assert.equal(launched.length, 11);
@@ -218,7 +215,7 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
 
   // Step 1: Steward opens read-only sync investigation, then hands off with break.
   const invStart = await invoke("todo", "inv-1", {
-    mode: "sync", role: "steward", task: "Pin contracts and disjoint files", budget: { kind: "turns", turns: 4 },
+    mode: "sync", role: "steward", task: "Pin contracts and disjoint files",
   });
   assert.equal(invStart.details.result.role, "steward");
   assert.match(invStart.content[0].text, /Entered sync Steward investigation in this same session[\s\S]*bare read on code files returns folded declarations only/);
@@ -238,20 +235,20 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
 
   // Step 2: Same-turn horizontal async QA RED fan-out followed immediately by sync DevOps GREEN.
   assert.equal((await invoke("todo", "qa-core", {
-    mode: "async", role: "qa", path: "/parser/core-red", task: "TDD RED core cases in tests/parser-core.test.mjs", budget: { kind: "turns", turns: 8 },
+    mode: "async", role: "qa", path: "/parser/core-red", task: "TDD RED core cases in tests/parser-core.test.mjs",
   })).details.result.started, true);
   assert.equal((await invoke("todo", "qa-edge", {
-    mode: "async", role: "qa", path: "/parser/edge-red", task: "TDD RED error cases in tests/parser-edge.test.mjs", budget: { kind: "turns", turns: 8 },
+    mode: "async", role: "qa", path: "/parser/edge-red", task: "TDD RED error cases in tests/parser-edge.test.mjs",
   })).details.result.started, true);
   const devStart = await invoke("todo", "dev-green", {
-    mode: "sync", role: "devops", task: "Implement GREEN in src/parser.mjs", budget: { kind: "turns", turns: 10 },
+    mode: "sync", role: "devops", task: "Implement GREEN in src/parser.mjs",
   });
   assert.equal(devStart.details.result.role, "devops");
   assert.match(devStart.content[0].text, /Entered sync DevOps in this same session[\s\S]*Do NOT re-read unchanged files on turn 1 or repeat bare read calls/);
   assert.doesNotMatch(devStart.content[0].text, /Implement GREEN in src\/parser\.mjs/);
   assert.equal(launched.length, 2);
   assert.equal((await invoke("todo", "nested-blocked", {
-    mode: "async", role: "qa", path: "/parser/late", task: "blocked inside sync", budget: { kind: "turns", turns: 3 },
+    mode: "async", role: "qa", path: "/parser/late", task: "blocked inside sync",
   })).details.code, "DISPATCH_OUTSIDE_ONLY");
 
   const devopsText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
@@ -294,7 +291,7 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
 
   // Step 4 & 5: DevOps integrates QA tests and breaks; outer Steward completes /goal and returns to native.
   assert.equal((await invoke("todo", "dev-integrate", {
-    mode: "sync", role: "devops", task: "Run QA tests and regressions", budget: { kind: "turns", turns: 6 },
+    mode: "sync", role: "devops", task: "Run QA tests and regressions",
   })).details.result.role, "devops");
   assert.equal((await invoke("break", "dev-integrate-done", { report: "Both QA suites + regressions green" })).details.result.mode, "dispatch");
   assert.equal((await invoke("break", "outer-no-scope", {})).details.code, "NO_SCOPE");

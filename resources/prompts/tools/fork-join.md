@@ -40,10 +40,6 @@ Required, non-empty, and dense: enumerate every tricky edge case, hard constrain
 
 Required: the identity of the LLM in the new subscope. Start with "You are " and name a role or a person to emulate — not a restatement of the `occam` plan. Injected under the birth receipt, fixed for the subscope's life.
 
-## fork.budget
-
-One unit is one turn, meaning one LLM request; the calls in that request split the turn between them. Use tool names as keys, with non-negative integer turn budgets. An unlisted tool has zero budget; a call whose budget falls short still runs, and the record marks it panhandled. A budget may only fund tools the target role can hold: a `manager` must pass `{}` or omit it, an `inspector` may fund only its read-only tools, and an `editor` may not fund `bash`, `shell`, `eval`, `python`, `task`, or `manage_skill`. Free tools need no entry, so an empty budget `{}` is valid for a manager, a pure-reasoning subscope, or a spy; a `read` or `write` of a built-in protocol URI (`skill://`, `local://`, `ssh://`, `agent://`, `xd://`, `omp://`…) is free too. Size the budget for the work, not for individual calls; `state.remaining` reports it as `remaining/budget` per tool. Rewinding never refunds any of it: a scope that plans to refill its budget by rewinding fails.
-
 ## fork.targets
 
 Role-dependent. An `editor` must pass a non-empty array of concrete file paths (e.g. `["src/scope/path.mjs", "tests/path.test.mjs"]`); prose, spaces, globs, and bare directories are refused. A `manager`, `reviewer`, or `inspector` may pass concrete files, behaviors, findings, or open-ended exploration goals, or omit the field. The list is a declaration, not an audit boundary: no tool call is checked against it.
@@ -81,7 +77,7 @@ The new report replaces the old one on a rewind; carry forward evidence that sti
 
 ## return.oath
 
-Required in normal mode, one of three values. `continue`: rewind and continue, with `dafny` replacing the record; the rewind re-baselines context and never restores budget. `break`: an early exit. In a subscope it publishes to the caller exactly as `seal` does, and its `dafny` carries the shortfall confession. At root `break` does not end the work: it rewinds like `continue` and stamps the reborn context with the predecessor's degraded delivery, the user's dissatisfaction, and the demand for full-standard delivery. `seal`: take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing. At root, receive every subscope you forked first. In `ABANDONED` mode, any value (including omitted) is accepted and never rewinds.
+Required in normal mode, one of three values. `continue`: rewind and continue, with `dafny` replacing the record; the rewind re-baselines context. `break`: an early exit. In a subscope it publishes to the caller exactly as `seal` does, and its `dafny` carries the shortfall confession. At root `break` does not end the work: it rewinds like `continue` and stamps the reborn context with the predecessor's degraded delivery, the user's dissatisfaction, and the demand for full-standard delivery. `seal`: take ONLY as a ferocious, audacious master would—when every requirement is verified end-to-end, nothing is left on the table, hands off, and nothing remains worth changing. At root, receive every subscope you forked first. In `ABANDONED` mode, any value (including omitted) is accepted and never rewinds.
 
 ## abandon.tool
 

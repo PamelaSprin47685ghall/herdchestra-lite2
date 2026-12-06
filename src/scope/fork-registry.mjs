@@ -60,8 +60,7 @@ export function setIdentity(registry, forkId, identity) {
     ownScopeId: typeof identity.ownScopeId === "string" ? identity.ownScopeId : null,
     occam: typeof identity.occam === "string" ? identity.occam : null,
     invariant: typeof identity.invariant === "string" ? identity.invariant : null,
-    budget:
-      identity.budget && typeof identity.budget === "object" ? { ...identity.budget } : null,
+
     targets: validTargets(identity.targets)
       ? normalizeTargets(identity.targets)
       : null,

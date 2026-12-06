@@ -28,11 +28,6 @@
  *   capability projection `{ mode, tools: string[], state, signature }` for
  *   this beat. `tools` is the sorted list of method names `api` carries;
  *   `state` is the read-only snapshot handed to the script as `state`.
- * - `station.finishJsCall(toolCallId, calls, ctx)` — synchronous reconcile,
- *   invoked exactly once in `finally` with every inner call this execution
- *   attempted (`{ id, name, args, resultText?, isError? }`). Settles the
- *   beat's accounting (beatShares + chargeBranch + panhandle + persist) in
- *   one atomic beat. Must never throw; guarded here as a courtesy.
  * - `host.dispatchInnerTool(name, callId, args, ctx, signal, frameId)` — the
  *   host-side funnel. `callId` is synthetic (`<frameId>#<index>`) so one script
  *   can call the same control twice; `frameId` is the assistant tool call the
@@ -296,9 +291,8 @@ function unwrapResult(res) {
  * Execute one `js` tool call.
  *
  * Sandwich shape per the Ticket Station Method: the synchronous pre-check
- * (`station.beginJsCall`) and the synchronous reconcile
- * (`station.finishJsCall` in `finally`) bracket the only async region — the
- * vm execution and the beat's interrupt race. The station never awaits; this
+ * (`station.beginJsCall`) precedes the async VM execution and the
+ * beat's interrupt race. The station never awaits; this
  * ticket never holds station state of its own.
  *
  * Poka-yoke inventory:
@@ -414,7 +408,7 @@ export async function jsTicket(
 				throw new Error("js runtime is not wired: host.dispatchInnerTool is missing.");
 			}
 			// The beat refuses a late call before it can reach the host or the
-			// accounting: no dispatch, no charge, no inner-call row.
+			// accounting: no dispatch, no inner-call row.
 			const op = beat.beginOp(name);
 			const innerId = `${toolCallId}#${calls.length}`;
 			const entry = { id: innerId, name, args };
@@ -586,19 +580,6 @@ export async function jsTicket(
 		scriptSettled = true;
 		beat.abortParks?.();
 		beat.dispose();
-		// Reconcile exactly once, whatever happened above. The station owns the
-		// accounting; an accounting failure is a bug in the station, not in the
-		// model's script, so it is reported sideways instead of masking the
-		// script's own outcome.
-		try {
-			station.finishJsCall(toolCallId, calls, ctx);
-		} catch (settleError) {
-			host?.report?.record?.("tickets", settleError, {
-				kind: "js",
-				phase: "settle",
-				toolCallId,
-			});
-		}
 	}
 
 	const details = {
@@ -690,8 +671,5 @@ export async function jsTicket(
 			details: { ...details, code: "JS_UNCAUGHT" },
 		};
 	}
-	const advice = station.stewardAdvice?.();
-	return textResult(advice ? `${text}
-
-[panhandle] ${advice}` : text, details);
+	return textResult(text, details);
 }

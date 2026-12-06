@@ -28,10 +28,10 @@ class Handler(BaseHTTPRequestHandler):
   call=None
   if child: call=('break',{'report':'offline report done'})
   elif 'todo' in names and 'read' in names:
-   if not action: call=('todo', {'mode':'sync','role':'steward','path':'src/parser.go','task':'Read a real file before dispatch.','budget':{'kind':'unlimited'}})
+   if not action: call=('todo', {'mode':'sync','role':'steward','path':'src/parser.go','task':'Read a real file before dispatch.'})
    elif 'Entered sync Steward investigation' in action: call=('read',{'path':'README.md'})
    elif 'Herdchestra Lite2' in action: call=('break',{})
-   elif 'Scope exited' in action: call=('todo',{'mode':'async','role':'qa','path':'/qa-cache','task':'QA-WITNESS-FORK','budget':{'kind':'unlimited'}})
+   elif 'Scope exited' in action: call=('todo',{'mode':'async','role':'qa','path':'/qa-cache','task':'QA-WITNESS-FORK'})
   self.send_response(200);self.send_header('Content-Type','text/event-stream');self.send_header('Connection','close');self.end_headers()
   def event(d,fin=None,usage=None):
    v={'id':f'chatcmpl-fixture-{n}','object':'chat.completion.chunk','created':int(time.time()),'model':'lite2-wire-fixture','choices':[{'index':0,'delta':d,'finish_reason':fin}] if not usage else [],**({'usage':usage} if usage else {})}

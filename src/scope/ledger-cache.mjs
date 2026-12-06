@@ -346,9 +346,7 @@ export function commitPersisted(ledger) {
    return cursor === from ? { set, del } : null;
  }
 
- /** Mark the record a caller already holds. The panhandle receives
- * one record and no ledger, so it reaches the cache through this door.
- */
+ /** Mark an in-place mutation when the caller holds the record, not its ledger. */
 export function touchRecord(record) {
   if (!record || typeof record !== "object") return;
   const owner = record[RECORD_OWNER];

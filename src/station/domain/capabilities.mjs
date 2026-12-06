@@ -15,7 +15,6 @@ import {
 	roleTools,
 } from "../../scope/roles.mjs";
 import { renderYamlView } from "../../format/yaml-view.mjs";
-import { formatUnits as formatAmount } from "../../core/primitives.mjs";
 
 // Free control-plane primitives every normal scope keeps.
 export const BASE_TOOLS = Object.freeze([
@@ -102,9 +101,7 @@ function idleHandsSummary(runningByRole) {
 export function projectCapabilities({
 	isChild = false,
 	stewardMode = null,
-	stewardAllowance = null,
 	stewardRunning = 0,
-	stewardPanhandle = false,
 	readOnly = false,
 	role = null,
   	autopilot = false,
@@ -113,7 +110,6 @@ export function projectCapabilities({
 	canStop = false,
 	contextOverHalf = false,
 	abandoned = null,
-	remaining = null,
 	selfPath = "/",
 	scopesDelta = null,
 	runningByRole = null,
@@ -201,15 +197,12 @@ export function projectCapabilities({
 
 	const state = {
 		mode,
-		...(stewardMode !== null ? { stewardMode, ...(!["STEWARD", "NATIVE"].includes(mode) ? { localTurns: stewardAllowance } : {}),
-			...(!["STEWARD", "NATIVE"].includes(mode) && stewardPanhandle ? { panhandle: true } : {}) } : {}),
+		...(stewardMode !== null ? { stewardMode } : {}),
 		...(stewardMode !== null ? (mode === "NATIVE" ? {} : { role: mode === "QA" ? "qa" : mode === "DEVOPS" ? "devops" : "steward" })
 			: typeof role === "string" && role !== "" ? { role } : {}),
 		scope: isChild || readOnly ? selfPath : "/",
 		...(abandonedInfo ? { abandoned: abandonedInfo } : {}),
-		...(stewardMode !== null ? {} : isChild || readOnly
-			? { remaining: remaining && typeof remaining === "object" ? remaining : {} }
-			: { autopilot: autopilot === true, canStop: canStop === true }),
+		...(stewardMode === null && !isChild && !readOnly ? { autopilot: autopilot === true, canStop: canStop === true } : {}),
 		unreceived: Number.isInteger(unreceived) ? unreceived : 0,
 		...(hasDelta ? { scopes_delta: { ...scopesDelta } } : {}),
 		...(summary ? { scopes_summary: summary } : {}),
@@ -224,27 +217,6 @@ export function projectCapabilities({
 		state: Object.freeze(state),
 		signature,
 	});
-}
-
-export function forkRemaining(record) {
-	const out = {};
-	if (!record || typeof record !== "object") return out;
-	const remaining = record.remaining;
-	if (remaining && typeof remaining === "object") {
-		for (const tool of Object.keys(remaining).sort()) {
-			const budget = record.budget?.[tool];
-			if (!Number.isFinite(budget)) continue;
-			const left = Number.isFinite(remaining[tool]) ? remaining[tool] : 0;
-			out[tool] = `${formatAmount(left)}/${formatAmount(budget)}`;
-		}
-	}
-	const panhandled = Number.isInteger(record.panhandleTotal)
-		? record.panhandleTotal
-		: Array.isArray(record.panhandles)
-			? record.panhandles.length
-			: 0;
-	if (panhandled > 0) out.panhandled = panhandled;
-	return out;
 }
 
 const PROBE_COMMAND = "> ({ api: Object.keys(api), ...state })";

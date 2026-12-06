@@ -1,7 +1,7 @@
 // The one door through which a fork record is changed in place.
 //
 // A record is shared: `forkOf` and `registerFork` hand the same object to the
-// clock, the panhandle, the return allowance, the send path and the station,
+// clock, the return-nudge limit, the send path and the station,
 // and each of them writes a different field. A snapshot copies only the records
 // it believes have moved, so every one of those writes has to be followed by a
 // mark — and a write that forgets is invisible: the change stays in memory, the

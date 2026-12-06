@@ -7,7 +7,7 @@
 // -- Shape predicates -------------------------------------------------------
 
 // "Plain" is a shape, not a realm. The `js` tool compiles model code in its own
-// `vm` context, so a budget or a payload built there carries that context's
+// `vm` context, so a payload built there carries that context's
 // `Object.prototype`; comparing against this realm's `Object.prototype` refused
 // every fork issued from inside a script. What must stay refused is the class
 // instance, the Date, the Map, the array: each has a prototype with something
@@ -74,64 +74,6 @@ function put(object, key, value) {
 	});
 }
 
-function copyCounts(source) {
-	const out = {};
-	if (!isPlainObject(source)) return out;
-	for (const key of Reflect.ownKeys(source)) {
-		if (typeof key !== "string") continue;
-		put(out, key, source[key]);
-	}
-	return out;
-}
-
-// -- Tool budgets -----------------------------------------------------------
-
-// A budget maps a tool name to a whole number of turns. Zero is legal; a
-// fractional or negative turn is not.
-function validBudget(turns) {
-	if (!isPlainObject(turns)) return false;
-	for (const tool of Reflect.ownKeys(turns)) {
-		if (typeof tool !== "string" || !isNonEmptyString(tool)) return false;
-		const amount = turns[tool];
-		if (!Number.isInteger(amount) || amount < 0) return false;
-	}
-	return true;
-}
-
-// Normalize tool names: apply_patch → edit. Two spellings of one tool must not
-// buy two budgets.
-function normalizeBudget(turns) {
-	if (!isPlainObject(turns)) return turns;
-	const normalized = {};
-	for (const key of Reflect.ownKeys(turns)) {
-		if (typeof key !== "string") continue;
-		const normalizedKey = key === "apply_patch" ? "edit" : key;
-		const currentValue = Object.hasOwn(normalized, normalizedKey)
-			? normalized[normalizedKey]
-			: 0;
-		put(normalized, normalizedKey, currentValue + turns[key]);
-	}
-	return normalized;
-}
-
-// -- Amounts ----------------------------------------------------------------
-
-// Charge amounts are real numbers with at most two decimal places.
-function roundAmount(value) {
-	return Math.round(value * 100) / 100;
-}
-
-// Fixed two-decimal display precision: a charge always shows both decimals.
-function formatCents(value) {
-	return Number.isFinite(value) ? value.toFixed(2) : "0.00";
-}
-
-// Trimmed display: `2` for integers, `2.5` at cent precision.
-function formatUnits(value) {
-	if (!Number.isFinite(value)) return "0";
-	return String(roundAmount(value));
-}
-
 export {
 	isPlainObject,
 	isLocalPlainObject,
@@ -139,10 +81,4 @@ export {
 	coerceComplex,
 	failure,
 	put,
-	copyCounts,
-	validBudget,
-	normalizeBudget,
-	roundAmount,
-	formatCents,
-	formatUnits,
 };

@@ -280,7 +280,7 @@ function diffInto(prev, next, path, ops) {
 /**
  * Put one changed record into a ledger entry.
  *
- * A record carries the conversation — its messages, inbox, budget — so writing
+ * A record carries the conversation — its messages and inbox — so writing
  * the whole record for every change to its status wrote the transcript again
  * each time. A change is therefore written as a field diff, in a field of its
  * own: `patches[forkId]` holds the operations and `set[forkId]` holds a whole

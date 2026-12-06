@@ -43,7 +43,7 @@ export function parseReturnOath(args) {
  *
  * The oath is exactly one of three values:
  * - `continue` rewinds and carries the latest `dafny` forward. A rewind replays
- *   context only; it never refunds or re-mints a spent turn or budget.
+ *   context only; it never refunds or re-mints a spent turn.
  * - `break` is a degraded delivery. A non-root scope seals and delivers exactly
  *   like the seal value and owns its shortfall in `dafny`; Root rewinds instead,
  *   because a downgrade cannot seal Root.

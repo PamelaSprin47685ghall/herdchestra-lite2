@@ -29,14 +29,11 @@ import { withoutParkedGoal } from "../steward/transcript.mjs";
 import { subscribeLedger } from "../scope/ledger-charge.mjs";
 import { formatReports, peekReports, rootWork, takeReports } from "../steward/ledger.mjs";
 import { continueFeedback as stewardFeedback } from "../tools/results.mjs";
-import { PANHANDLE_ADVICE, scopeAllowance } from "../steward/allowance.mjs";
 import { stewardFlight } from "../steward/flight.mjs";
 import { ROLE_INSPECTOR, roleOfPath } from "../scope/roles.mjs";
   import {
-  	chargeBranch,
 	createBracketLedger,
 	createUsageLedger,
-	isFreeCall,
 	planLedgerEntry,
 	planStateEntry,
 	truncateForHostBoundary,
@@ -78,7 +75,6 @@ import {
 	isOfficialGoalStatusActive,
 } from "./domain/goal-fallback.mjs";
 import { IMPLEMENTATION_KEYS, missingPortsError } from "./ports-contract.mjs";
-import { forkRemaining } from "./domain/capabilities.mjs";
 import {
 	clearContextCache as forgetContextCache,
 	clearScan,
@@ -208,7 +204,6 @@ export class SessionStation {
 		this.stewardEnabled = stationRegistry?.steward14 === true;
 		if (this.stewardEnabled) {
 			this.stewardFlight = stewardFlight();
-			this.stewardAllowance = scopeAllowance();
 			this.stewardParkedIds = new Set();
 		}
 		this.host = shapeHost(mergeHost(stationRegistry?.host?.(), host));
@@ -435,11 +430,6 @@ export class SessionStation {
 	}
 
 	noteScopeRequest() {
-		const mode = this.stewardMode();
-		if (mode === "investigate" || mode === "develop" || mode === "worker") {
-			const charged = this.stewardAllowance.charge(1);
-			this.stewardPanhandle = charged.panhandle === true;
-		}
 		return (this.fork ?? UNBOUND).noteScopeRequest?.();
 	}
 
@@ -447,10 +437,6 @@ export class SessionStation {
 		if (!this.stewardParkedIds || typeof id !== "string" || !id) return;
 		this.stewardParkedIds.add(id);
 		if (this.stewardParkedIds.size > 256) this.stewardParkedIds.delete(this.stewardParkedIds.values().next().value);
-	}
-
-	stewardAdvice() {
-		return this.stewardEnabled && this.stewardPanhandle ? PANHANDLE_ADVICE : "";
 	}
 
 	/** Replace the whole capability bundle; one injection point, no slot patching. */
@@ -465,7 +451,6 @@ export class SessionStation {
 		this.forkWaitPort = () => ({ registry: fork.registry, ledger: fork.ledger });
 		this.setChildOutcome = fork.setChildOutcome;
 		if (!wasChild && this.forkOwnerId() !== null) {
-			this.stewardAllowance?.reset(this.branchRecord()?.stewardTurns ?? null);
 			this.syncChildUsageBaseline();
 		}
 		return { registry: fork.registry, ledger: fork.ledger, identity: fork.identity };
@@ -541,7 +526,6 @@ export class SessionStation {
 		this.forkWaitPort = () => ({ registry: nextFork.registry, ledger: nextFork.ledger });
 		this.setChildOutcome = nextFork.setChildOutcome;
 		if (!wasChild && nextFork.ownerId !== null) {
-			this.stewardAllowance?.reset(this.branchRecord()?.stewardTurns ?? null);
 			this.syncChildUsageBaseline();
 		}
 		return {
@@ -824,7 +808,7 @@ export class SessionStation {
 	}
 
 	policy(ctx) {
-		// A fork scope is a writable subagent by construction: it owns a budget
+		// A fork scope is a writable subagent by construction: it owns tools
 		// and a bracket. The host may classify the spawned session as a plain
 		// main identity (a branch has no `session_init`, and its extension
 		// context can still say `kind: "main"`), so the bound fork identity is
@@ -1001,7 +985,6 @@ export class SessionStation {
 			canStop: this.state?.relay?.canStop === true,
 			contextOverHalf: this.contextNudgeArmed(ctx, messages),
 			abandoned,
-			remaining: forkRemaining(record),
 			selfPath,
 			readOnly,
 			role: readOnly
@@ -1012,12 +995,10 @@ export class SessionStation {
 			scopesDelta,
 			runningByRole,
 			stewardRunning: this.stewardEnabled ? rootWork(ledger).runningCount : 0,
-			stewardPanhandle: this.stewardPanhandle === true,
 			_currentDir: currentDir,
 			_dirSeq: dirSeq,
 			hostToolNames,
 			stewardMode: readOnly ? null : this.stewardMode(),
-			stewardAllowance: this.stewardAllowance?.snapshot().remaining ?? null,
 		};
 	}
 
@@ -1174,52 +1155,6 @@ export class SessionStation {
 			tools: frozen.tools,
 			signature: frozen.signature,
 		});
-	}
-
-	/**
-	 * Reconcile of one js beat: settle the beat's accounting in one atomic
-	 * step. Every inner call is charged through the same branch budget the
-	 * native tools used; the outer tool-call id groups the shares so a
-	 * multi-call script is charged exactly as one parallel native batch was.
-	 * Never throws: the ticket's outcome must not be replaced by an accounting
-	 * failure.
-	 */
-	finishJsCall(toolCallId, calls, ctx) {
-		if (this.stewardEnabled) return; // Provider requests meter flat scopes; no legacy per-tool budget.
-		try {
-			const ledger =
-				this.forkLedgerPort();
-			const ownerId =
-				this.forkOwnerId();
-			if (ownerId === null || !ledger) return;
-			const list = Array.isArray(calls) ? calls : [];
-			const beatTools = list.map((call) => ({
-				name: call.name,
-				free: isFreeCall(call.name, call.args),
-			}));
-			let changed = false;
-			for (const call of list) {
-				const charged = chargeBranch(this.state, ledger, {
-					ownerId,
-					toolCallId: call.id,
-					toolName: call.name,
-					groupKey: toolCallId,
-					beatTools,
-					input: call.args,
-				});
-				if (charged?.ok === false) {
-					this.noteError?.(
-						"accounting",
-						new Error(charged.reason ?? charged.code ?? "charge refused"),
-					);
-					continue;
-				}
-				if (charged?.alreadyCharged !== true && charged?.amount !== 0) changed = true;
-			}
-			if (changed) this.persist();
-		} catch (error) {
-			this.noteError?.("accounting", error);
-		}
 	}
 
 	// -- Execute cores (called by tickets) -------------------------------------

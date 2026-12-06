@@ -42,10 +42,6 @@ Give the new scope a non-empty `occam` plan.
 
 Give the new scope a non-empty `invariant` field stating all tricky edge cases, hard constraints, and design invariants.
 
-## invalid-budget
-
-`budget` maps tool names to non-negative integer turns. Free tools need no entry; neither does a `read` or `write` of a built-in protocol URI, which spends no turn at any level.
-
 ## invalid-argument
 
 `model` is a string or null.
@@ -123,14 +119,6 @@ Subscope `{{path}}` is already `done` ({{status}}). Use `scope_join` for an unre
 ## orphans-without-receiver
 
 No live receiving scope owns this subscope. Join the subscopes it forked first.
-
-## root-has-no-budget
-
-The root is outside all scopes and has no ordinary tool budget. Delegate the work with `scope_fork`; control tools stay available, and so does every `read` or `write` of a built-in protocol URI (`skill://`, `local://`, `ssh://`, `agent://`, `xd://`…), which costs no turn at any level.
-
-## no-branch-budget
-
-Scope `{{ownerId}}` has no fork record, so it has no budget. Return with `scope_return` or fork the work.
 
 ## no-unreceived-work
 

@@ -41,7 +41,6 @@ import {
 import {
 	canActOn,
 	EXEC_TOOLS,
-	filterRoleBudget,
 	INSPECTOR_HOST_TOOLS,
 	ROLE_RANK,
 	roleOfSegment,
@@ -255,28 +254,6 @@ describe("src/scope/roles — 角色偏序与能力收窄 (SC-ROLE-1..5)", () =>
 		);
 	});
 
-	test("SC-ROLE-3: filterRoleBudget 严格过滤且满足嵌套链", () => {
-		fc.assert(
-			fc.property(arbBudgetMap, (budget) => {
-				const mgr = filterRoleBudget("manager", budget);
-				const insp = filterRoleBudget("inspector", budget);
-				const ed = filterRoleBudget("editor", budget);
-				const rev = filterRoleBudget("reviewer", budget);
-
-				expect(Object.keys(mgr)).toEqual([]);
-				for (const k of Object.keys(insp)) {
-					expect(INSPECTOR_HOST_TOOLS.has(k)).toBe(true);
-					expect(k in ed).toBe(true);
-				}
-				for (const k of Object.keys(ed)) {
-					expect(EXEC_TOOLS.has(k)).toBe(false);
-					expect(k in rev).toBe(true);
-				}
-				expect(filterRoleBudget("reviewer", null)).toEqual({});
-			}),
-			{ numRuns: 300 },
-		);
-	});
 
 	test("SC-ROLE-4: validRoleSegment ⟺ roleOfSegment !== null，拒绝退役 devops 段", () => {
 		fc.assert(
@@ -599,25 +576,20 @@ describe("src/scope/fork-registry — 注册表结构不变量 (SC-REG-1..3)", (
 		expect(setOutcome(reg, null, { record: "x" })).toBe(false);
 	});
 
-	test("SC-REG-2 & SC-REG-3: identities 与 agentForks 双向一致（fc.commands）且 budget 隔离", () => {
+	test("SC-REG-2 & SC-REG-3: identities 与 agentForks 双向一致（fc.commands）", () => {
 		const forkIdArb = fc.constantFrom("f1", "f2", "f3", "f4");
 		const agentIdArb = fc.constantFrom("a1", "a2", "a3", "a4");
 
 		const commands = fc.commands(
 			[
-				fc.tuple(forkIdArb, arbBudgetMap).map(([fid, budget]) => ({
+				forkIdArb.map((fid) => ({
 					check: () => true,
 					run(m, r) {
-						const copy = { ...budget };
 						const ok = setIdentity(r, fid, {
 							forkId: fid,
-							budget: copy,
 							displayHolder: { current: null },
 						});
 						expect(ok).toBe(true);
-						// Mutating caller's budget must not leak into registry (SC-REG-3)
-						copy.read = 99999;
-						expect(identityOf(r, fid).budget.read).not.toBe(99999);
 						m.identities.add(fid);
 					},
 					toString: () => `setIdentity(${fid})`,

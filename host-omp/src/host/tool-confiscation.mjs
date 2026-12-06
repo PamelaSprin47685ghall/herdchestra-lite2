@@ -340,8 +340,7 @@ function wrapDirectTool(tool, getEngine) {
 				{ tool: name, mode: projection?.mode ?? null },
 			);
 		}
-		// Beat accounting belongs to `jsTicket` alone. A direct call must never
-		// begin or settle a beat, or N direct calls would bill N turns.
+		// Direct calls do not begin or settle a JS beat.
 		if (name === "goal") {
 			return await executeWrappedGoalTool(
 				args,
@@ -352,9 +351,7 @@ function wrapDirectTool(tool, getEngine) {
 			);
 		}
 		const result = await runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
-		const advice = station.stewardAdvice?.();
-		const warning = [policy?.warning, advice].filter(Boolean).join("\n");
-		return withStewardWarning(result, warning ? { warning } : null);
+		return withStewardWarning(result, policy);
 	};
 
 	WRAPPED_EXECUTES.add(wrapped);

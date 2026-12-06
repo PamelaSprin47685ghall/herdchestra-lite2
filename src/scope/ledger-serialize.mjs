@@ -115,17 +115,6 @@ function copyData(value) {
 
 
 
-function validNumberMap(value) {
-  if (!isPlainObject(value)) return false;
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== "string") return false;
-    const amount = value[key];
-    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
-      return false;
-    }
-  }
-  return true;
-}
 
 
 
@@ -138,10 +127,6 @@ export function validRecord(forkId, record) {
   if (!isDepth(record.depth)) return false;
   if (!STATUSES.has(record.status)) return false;
   if (!Number.isInteger(record.openSeq) || record.openSeq < 0) return false;
-  // The persisted field is named `budget`; its values are turn counts.
-  if (!validNumberMap(record.budget)) return false;
-  if (!validNumberMap(record.remaining)) return false;
-  if (!validNumberMap(record.spent)) return false;
   if (record.record !== null && record.record !== undefined) {
     if (typeof record.record !== "string") return false;
   }
@@ -300,7 +285,7 @@ export function serializeLedger(ledger) {
  *
  * Container fields are skipped: the copy holds its own containers, so their
  * identity never matches, and a container mutation is caught by the dirty mark
- * the charge, the panhandle, and the amend leave behind.
+ * an earlier snapshot may leave behind.
  */
 function settledFields(copy, record) {
   for (const key of Object.keys(record)) {
@@ -556,7 +541,9 @@ export function restoreLedgerChecked(value) {
     };
   }
   for (const forkId of value.order) {
-    put(out.forks, forkId, copyData(value.forks[forkId]));
+    const record = copyData(value.forks[forkId]);
+    for (const key of ["budget", "remaining", "spent", "panhandles", "panhandleTotal", "panhandleTools", "stewardTurns", "n"]) delete record[key];
+    put(out.forks, forkId, record);
     out.order.push(forkId);
   }
   const storedLevels = isPlainObject(value.levels) ? copyData(value.levels) : {};
@@ -602,7 +589,7 @@ export function restoreLedgerChecked(value) {
   }
   if (!pairingProblems(out, queueIndex).ok) return { ok: false, ledger: createBracketLedger() };
   // The restored records are the live ones from now on; the clock and the
-  // panhandle reach the snapshot cache through them.
+  // record mutations reach the snapshot cache through them.
   for (const forkId of out.order) registerRecord(out, out.forks[forkId]);
   return { ok: true, ledger: out };
 }

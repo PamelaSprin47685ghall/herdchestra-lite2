@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import { stewardFlight } from "../../src/steward/flight.mjs";
 import { executeStewardControl as call, endsScopeTurn, isStewardControl } from "../../src/steward/controls.mjs";
 
-const unlimited = { kind: "unlimited" };
 const own = () => ({ ...stewardFlight(), role: () => "steward" });
 const child = () => ({ role: () => "worker", status: () => ({ phase: "worker" }) });
 
 test("todo sync and break transition the same Steward without invoking a ticket", async () => {
   const s = own();
-  assert.equal((await call("todo", { mode: "sync", role: "steward", task: "inspect", budget: unlimited }, s, {})).details.result.mode, "sync");
+  assert.equal((await call("todo", { mode: "sync", role: "steward", task: "inspect" }, s, {})).details.result.mode, "sync");
   assert.equal(s.status().phase, "investigate");
   assert.equal((await call("todo", { mode: "async", task: "nested" }, s, {})).details.code, "DISPATCH_OUTSIDE_ONLY");
   const done = await call("break", { report: "ready for implementation" }, s, {});
@@ -24,11 +23,11 @@ test("async todo goes to dispatch and worker break only delivers its report", as
     dispatch: opts => { calls.push(["dispatch", opts]); return { started: true }; },
     deliver: text => { calls.push(["deliver", text]); return { completed: true }; },
   };
-  const args = { mode: "async", role: "qa", path: "/feature/test", task: "tests", budget: { kind: "turns", turns: 19 } };
+  const args = { mode: "async", role: "qa", path: "/feature/test", task: "tests" };
   assert.deepEqual(await call("todo", args, own(), tickets), { started: true });
   assert.equal((await call("todo", args, child(), tickets)).details.code, "DISPATCH_OUTSIDE_ONLY");
   assert.deepEqual(await call("break", { report: "passed" }, child(), tickets), { completed: true });
-  assert.deepEqual(calls, [["dispatch", { task: "tests", path: "/feature/test", turns: 19 }], ["deliver", "passed"]]);
+  assert.deepEqual(calls, [["dispatch", { task: "tests", path: "/feature/test" }], ["deliver", "passed"]]);
   assert.equal(endsScopeTurn("break"), true);
   assert.equal(endsScopeTurn("continue"), false);
   assert.equal(endsScopeTurn("todo"), false);
@@ -52,12 +51,13 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
   const brk = tools.find(t => t.name === "break");
   assert.match(todo.description, /pipeline stages, not a task-type menu[\s\S]*1\) sync steward for thorough pre-branch reconnaissance[\s\S]*2\) async qa[\s\S]*3\) sync devops/);
   assert.match(brk.description, /never push unfinished investigation into DevOps[\s\S]*dispatch async QA TDD RED todo\(s\) before opening sync DevOps GREEN/);
-  assert.deepEqual(todo.parameters.required, ["mode", "role", "task", "budget"]);
+  assert.deepEqual(todo.parameters.required, ["mode", "role", "task"]);
+  assert.equal(Object.hasOwn(todo.parameters.properties, "budget"), false);
   assert.deepEqual(todo.parameters.properties.path, {
     type: "string",
     description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope.",
   });
-  const devopsCall = await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect parser/parser.go", path: "parser/parser.go", budget: unlimited });
+  const devopsCall = await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect parser/parser.go", path: "parser/parser.go" });
   assert.deepEqual(devopsCall.details.result, { mode: "sync", role: "devops", sameSession: true });
   assert.match(devopsCall.content[0].text, /Entered sync DevOps in this same session[\s\S]*Do NOT re-read unchanged files/);
   assert.doesNotMatch(devopsCall.content[0].text, /inspect parser\/parser\.go/);
@@ -67,17 +67,14 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
   assert.doesNotMatch(breakCall.content[0].text, /long handoff summary/);
 });
 
-test("plain paths and typed allowances are enforced, while DevOps is synchronous", async () => {
-  const seen = [];
-  const s = { ...own(), setAllowance: value => seen.push(value) };
-  const async = { mode: "async", role: "qa", task: "test", path: "/parser/tests", budget: unlimited };
+test("plain paths are enforced, while DevOps is synchronous", async () => {
+  const s = own();
+  const async = { mode: "async", role: "qa", task: "test", path: "/parser/tests" };
   for (const path of [undefined, "/", "/root", "/reviewer.test", "/parser//tests", "/parser/../tests", "parser/tests", "/parser/test_parser.py", "/parser".repeat(36)]) {
     assert.equal((await call("todo", { ...async, path }, s, {})).details.code, "INVALID_TODO");
   }
-  assert.equal((await call("todo", { ...async, budget: { kind: "turns", turns: -1 } }, s, {})).details.code, "INVALID_BUDGET");
-  assert.equal((await call("todo", { mode: "sync", role: "devops", task: "implement", budget: { kind: "turns", turns: 21 } }, s, {})).isError, undefined);
+  assert.equal((await call("todo", { mode: "sync", role: "devops", task: "implement" }, s, {})).isError, undefined);
   assert.equal(s.status().phase, "develop");
-  assert.deepEqual(seen, [21]);
   assert.equal(s.stop({ completeGoal: true }).action, "nudge");
   assert.equal((await call("break", {}, s, {})).details.result.mode, "dispatch");
 });

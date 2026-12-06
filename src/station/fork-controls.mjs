@@ -67,7 +67,6 @@ export function handleForkCall(station, call, options = {}) {
     if (text === undefined) {
       text = childReceiptText({
         flat,
-        stewardTurns: item.stewardTurns,
         path: item.path,
         upscopePath: item.upscopePath,
         callerPath: item.callerPath,
@@ -75,7 +74,6 @@ export function handleForkCall(station, call, options = {}) {
         occam: item.occam,
         invariant: item.invariant,
         profession: item.profession ?? "",
-        budget: item.budget,
         targets: item.targets,
       });
       receipts.set(item, text);
@@ -137,7 +135,6 @@ export function handleForkCall(station, call, options = {}) {
     occam: fork.occam,
     invariant: fork.invariant,
     profession: item.profession ?? fork.profession ?? "",
-    budget: fork.budget,
     targets: fork.targets,
     model: fork.resolvedModel,
     modelOverride: item.modelOverride,
@@ -160,8 +157,7 @@ export function handleForkCall(station, call, options = {}) {
       invariant: item.invariant,
       profession: item.profession,
       depth,
-      budget: item.budget,
-      ...(flat ? { stewardTurns: item.stewardTurns } : {}),
+      flat,
       startedAt: Date.now(),
       targets: item.targets,
       birthContextTokens: item.birthContextTokens,

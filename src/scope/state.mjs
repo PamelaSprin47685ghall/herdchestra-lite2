@@ -3,7 +3,6 @@
 
 import { defaultFeatures } from "../features/herd/features.mjs";
 import {
-  copyCounts,
   failure,
   isNonEmptyString,
   isPlainObject,
@@ -44,7 +43,7 @@ export function createState() {
     // The transcript boundary this scope already absorbed. A reload compares
     // against it instead of replaying the same handoff as a new boundary.
     hostBoundaryKey: null,
-    // The bracket tree itself: fork ids, owners, budgets, ready order and the
+    // The bracket tree itself: fork ids, owners, ready order and the
     // frozen record of every child that returned. It is persisted with the
     // state because a reload must be able to close or explain every bracket.
     brackets: createBracketLedger(),
@@ -147,5 +146,4 @@ export {
   isNonEmptyString,
   failure,
   put,
-  copyCounts,
 };

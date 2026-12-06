@@ -14,14 +14,13 @@ Default OMP protocol for Lite2 16.0.
 - Golden workflow: dispatch and investigate as Steward, write tests asynchronously
   as QA alongside synchronous DevOps implementation, then integrate as DevOps.
   Drain ready reports before dispatch. Ten async slots are a suggestion, not a cap.
-  Choose a budget of {kind:"turns",turns:N} or {kind:"unlimited"} per todo. No `scope_join`, poll or empty model
+  No `scope_join`, poll or empty model
   turn while idle. Arm park only with a running async job, atomically against
   the ready queue. First result after park wakes once. Suppress further wakes
   until that wake consumes reports. User pause/abort must outrank auto-wake.
 - `break` is the only scope exit. It delivers the async report exactly once or
   returns a synchronous scope to Steward dispatch. Use a new `todo` for the next
-  scope. Overage still runs and is accounted as a `panhandle`; it cannot refill
-  the current scope or reset lifetime usage.
+  scope. Work scopes have no separate turn quotas. Native Goal and lifetime usage are independent.
 - Inside a scope a natural stop or Goal completion isn't terminal. Nudge to
   `break`. Outside, native Goal owns completion. If async work
   is in flight, a model completion attempt becomes a natural park without

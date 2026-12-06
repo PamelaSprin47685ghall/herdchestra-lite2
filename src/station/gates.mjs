@@ -55,9 +55,6 @@ function onAssistantMessage(station, message, ctx) {
 		station.noteSnapshotLeaf?.(ctx);
 		station.recordFirstToolFrame?.(toolCalls(message)[0]?.id, { authoritative: true });
 		station.onUsageMessage(message, ctx);
-		// A js call carries its own accounting in `finishJsCall`; the message
-		// event only updates usage and asks whether this turn ended without
-		// the move the current mode requires.
 		station.maybeNudge(message, ctx);
 	} catch (error) {
 		noteFailure(station, error);
@@ -87,7 +84,7 @@ function managesRequest(station, ctx) {
  * A committed receipt is still current when its `capSig` matches the
  * projection this request would print. The signature hashes the mode, the
  * queued request id, the tool names and the whole printed `state`, so it
- * changes whenever a probe byte would change — `remaining` included.
+ * changes whenever a probe byte would change.
  */
 function receiptMatches(station, message, ctx, options = null) {
 	if (message?.herdSkill !== true) return false;

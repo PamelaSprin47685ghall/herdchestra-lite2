@@ -37,7 +37,6 @@ export const BATCH_DOC = {
 	INVALID_SCOPE_ID: "invalid-path",
 	INVALID_OCCAM: "invalid-occam",
 	INVALID_INVARIANT: "invalid-invariant",
-	INVALID_BUDGET: "invalid-budget",
 	INVALID_ARGUMENT: "invalid-argument",
 	INVALID_TARGETS: "invalid-targets",
 	ROLE_ESCALATION: "role-escalation",

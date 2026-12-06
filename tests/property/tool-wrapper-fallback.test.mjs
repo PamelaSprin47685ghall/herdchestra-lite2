@@ -17,6 +17,7 @@ function makeFixture({
 	mode = "SUBSCOPE",
 	role = null,
 	terminated = false,
+	stewardMode = null,
 	readOnlySubagent = false,
 	includeJs = true,
 } = {}) {
@@ -69,6 +70,7 @@ function makeFixture({
 
 	const station = {
 		isTurnTerminated: () => terminated,
+		stewardMode: () => stewardMode,
 		peekProjection: () => ({
 			mode,
 			tools: [...allowedTools],
@@ -129,6 +131,23 @@ function makeFixture({
 }
 
 describe("host-omp tool wrapper & fallback surface", () => {
+	test("Steward host gate is identical in native and JS dispatch", async () => {
+		const f = makeFixture({ tools: ["write"], stewardMode: "dispatch" });
+		confiscateContext(() => f.engine, f.ctx);
+		const gateway = createToolGateway(() => f.engine);
+		const nativeRead = await f.readTool.execute("native-read", { path: "README.md" }, null, undefined, f.ctx);
+		const innerBash = await gateway.execute("bash", "inner-bash", { command: "pwd" }, null, undefined, f.ctx);
+		expect(nativeRead.content[0].text).toBe("read:README.md");
+		expect(innerBash.content[0].text).toBe("bash:pwd");
+		expect(nativeRead.content[1].text).toContain("outside a scope");
+		expect(innerBash.content[1].text).toContain("outside a scope");
+		const nativeDenied = await f.writeTool.execute("native-write", { path: "unused.txt" }, null, undefined, f.ctx);
+		expect(nativeDenied.isError).toBe(true);
+		await expect(async () =>
+			gateway.execute("write", "inner-write", { path: "unused.txt" }, null, undefined, f.ctx),
+		).toThrow();
+		expect(f.rawWriteCalls).toBe(0);
+	});
 	test("keeps tools visible, rewrites visible description to js wrapper, and preserves original docs in listSpecs", () => {
 		const f = makeFixture();
 		const gateway = createToolGateway(() => f.engine);

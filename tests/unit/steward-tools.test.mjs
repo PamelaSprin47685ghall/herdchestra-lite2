@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { stewardToolPolicy, withStewardWarning } from "../../src/steward/tools.mjs";
+
+test("Steward write tools and LSP mutators stay hard-denied in both modes", () => {
+  for (const phase of ["dispatch", "investigate"]) {
+    for (const name of ["write", "edit", "apply_patch", "ast_edit", "manage_skill", "memory_edit"]) {
+      assert.equal(stewardToolPolicy(name, {}, phase).denied, true);
+    }
+    for (const action of ["rename", "rename_file", "request"]) {
+      assert.equal(stewardToolPolicy("lsp", { action }, phase).denied, true);
+    }
+    assert.equal(stewardToolPolicy("lsp", { action: "code_actions", apply: true }, phase).denied, true);
+    assert.equal(stewardToolPolicy("lsp", { action: "rename", apply: false }, phase), null);
+    assert.equal(stewardToolPolicy("lsp", { action: "definition" }, phase), null);
+  }
+  assert.equal(stewardToolPolicy("write", {}, "worker"), null);
+});
+
+test("out-of-scope read or bash preserves the real result and adds a correction", () => {
+  const result = { content: [{ type: "text", text: "real error" }], isError: true, details: { exitCode: 2 } };
+  for (const name of ["read", "bash"]) {
+    const policy = stewardToolPolicy(name, {}, "dispatch");
+    assert.equal(policy.denied, false);
+    const warned = withStewardWarning(result, policy);
+    assert.equal(warned.content[0], result.content[0]);
+    assert.match(warned.content[1].text, /outside a scope/);
+    assert.equal(warned.details, result.details);
+    assert.equal(warned.isError, true);
+    assert.equal(withStewardWarning(result, stewardToolPolicy(name, {}, "investigate")), result);
+  }
+});

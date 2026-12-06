@@ -26,6 +26,7 @@ import { sessionOf, jsonSchemaOf, cwdOf } from "./adapter.mjs";
 import { abortedError, isWriteTool, serializeWrite } from "./write-serialization.mjs";
 import { record } from "./diagnostics.mjs";
 import { executeWrappedGoalTool } from "./tickets/goal.mjs";
+import { stewardToolPolicy, withStewardWarning } from "../../../src/steward/tools.mjs";
 
 const JS_TOOL_NAME = "js";
 
@@ -97,6 +98,18 @@ function admissionAllowed(name, args, projection) {
 		return tools !== null && tools.includes(name) && internalScheme(args?.path) !== null;
 	}
 	return tools !== null && tools.includes(name);
+}
+
+function stewardPhase(station, projection) {
+	// Only the new loop opts in. A legacy session can finish without adopting
+	// new authority midway through its existing scope hierarchy.
+	return station?.stewardMode?.() ?? projection?.state?.stewardMode ?? null;
+}
+
+function isAdmitted(name, args, projection, policy) {
+	if (policy?.denied) return false;
+	if (policy?.denied === false) return true;
+	return admissionAllowed(name, args, projection);
 }
 
 /** A precise denial for a manager read/write that named a real path. */
@@ -296,7 +309,8 @@ function wrapDirectTool(tool, getEngine) {
 			);
 		}
 		const projection = projectionForAdmission(station, ctx);
-		const allowed = admissionAllowed(name, args, projection);
+		const policy = stewardToolPolicy(name, args, stewardPhase(station, projection));
+		const allowed = isAdmitted(name, args, projection, policy);
 		if (!allowed) {
 			return errorToolResult(
 				"TOOL_UNAVAILABLE",
@@ -316,7 +330,8 @@ function wrapDirectTool(tool, getEngine) {
 				{ callId, signal, onUpdate },
 			);
 		}
-		return await runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
+		const result = await runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
+		return withStewardWarning(result, policy);
 	};
 
 	WRAPPED_EXECUTES.add(wrapped);
@@ -374,7 +389,8 @@ function wrapControlTool(tool, getEngine) {
 			);
 		}
 		const projection = projectionForAdmission(station, ctx);
-		const allowed = admissionAllowed(name, args, projection);
+		const policy = stewardToolPolicy(name, args, stewardPhase(station, projection));
+		const allowed = isAdmitted(name, args, projection, policy);
 		if (!allowed) {
 			return errorToolResult(
 				"TOOL_UNAVAILABLE",
@@ -538,16 +554,19 @@ export function createToolGateway(getEngine = () => null) {
 		// manager may read or write only built-in protocol URIs, and every
 		// other name must be bound in the projection.
 		const station = resolveStation(getEngine, ctx);
+		let policy = null;
 		if (station) {
 			const projection = projectionForAdmission(station, ctx);
-			if (!admissionAllowed(name, args, projection)) {
+			policy = stewardToolPolicy(name, args, stewardPhase(station, projection));
+			if (!isAdmitted(name, args, projection, policy)) {
 				throw new Error(
 					managerDenialText(name, args, projection) ??
 						`Tool "${name}" is not admitted in this turn.`,
 				);
 			}
 		}
-		return runUnderlying(name, tool, rawExecute, callId, args, signal, onUpdate, ctx);
+		return Promise.resolve(runUnderlying(name, tool, rawExecute, callId, args, signal, onUpdate, ctx))
+			.then(result => withStewardWarning(result, policy));
 	}
 
 	return { listSpecs, execute };

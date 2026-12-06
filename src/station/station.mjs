@@ -24,7 +24,13 @@
  * - `pi.sendUserMessage(text, { deliverAs: "steer" })` queues a user prompt.
  */
 
-  import { ROLE_INSPECTOR, roleOfPath } from "../scope/roles.mjs";
+  import { withoutParkedGoal } from "../steward/transcript.mjs";
+import { subscribeLedger } from "../scope/ledger-charge.mjs";
+import { formatReports, peekReports, rootWork, takeReports } from "../steward/ledger.mjs";
+import { continueFeedback as stewardFeedback } from "../tools/results.mjs";
+import { PANHANDLE_ADVICE, scopeAllowance } from "../steward/allowance.mjs";
+import { stewardFlight } from "../steward/flight.mjs";
+import { ROLE_INSPECTOR, roleOfPath } from "../scope/roles.mjs";
   import {
   	chargeBranch,
 	createBracketLedger,
@@ -195,6 +201,12 @@ function runningCountsByRole(ledger) {
 export class SessionStation {
 	constructor(manager, host, tickets, stationRegistry, pricingCatalog) {
 		this.manager = manager;
+		this.stewardEnabled = stationRegistry?.steward14 === true;
+		if (this.stewardEnabled) {
+			this.stewardFlight = stewardFlight();
+			this.stewardAllowance = scopeAllowance(8);
+			this.stewardParkedIds = new Set();
+		}
 		this.host = shapeHost(mergeHost(stationRegistry?.host?.(), host));
 		this.tickets = tickets;
 		this.pricingCatalog =
@@ -419,7 +431,22 @@ export class SessionStation {
 	}
 
 	noteScopeRequest() {
+		const mode = this.stewardMode();
+		if (mode === "investigate" || mode === "worker") {
+			const charged = this.stewardAllowance.charge(1);
+			this.stewardPanhandle = charged.panhandle === true;
+		}
 		return (this.fork ?? UNBOUND).noteScopeRequest?.();
+	}
+
+	noteStewardPark(id) {
+		if (!this.stewardParkedIds || typeof id !== "string" || !id) return;
+		this.stewardParkedIds.add(id);
+		if (this.stewardParkedIds.size > 256) this.stewardParkedIds.delete(this.stewardParkedIds.values().next().value);
+	}
+
+	stewardAdvice() {
+		return this.stewardEnabled && this.stewardPanhandle ? PANHANDLE_ADVICE : "";
 	}
 
 	/** Replace the whole capability bundle; one injection point, no slot patching. */
@@ -720,6 +747,52 @@ export class SessionStation {
 		}
 	}
 
+	stewardMode() {
+		if (!this.stewardEnabled) return null;
+		if (this.forkOwnerId() !== null) return "worker";
+		const phase = this.stewardFlight.status().phase;
+		return phase === "parked" ? "dispatch" : phase;
+	}
+
+	stewardDrain() {
+		if (this.stewardMode() !== "dispatch") return "";
+		this.stewardFlight.resumeDispatch();
+		const reports = takeReports(this.forkLedgerPort());
+		if (reports.length) this.persist?.();
+		return formatReports(reports);
+	}
+
+	stewardArmWake(ctx) {
+		const ledger = this.forkLedgerPort();
+		if (!ledger || this.stewardWakeLedger === ledger) return;
+		this.stewardWakeLedger = ledger;
+		subscribeLedger(ledger, () => {
+			if (this.stewardWakeLedger !== ledger ||
+				!this.stewardFlight.claimWake(rootWork(ledger).readyCount > 0)) return;
+			queueMicrotask(() => {
+				// A user message is allowed to resume dispatch first.
+				if (!this.stewardFlight.status().wakePending) return;
+				const report = formatReports(peekReports(ledger));
+				if (report && this.deliverSteer(report, ctx)) this.stewardDrain();
+				else this.stewardFlight.resumeDispatch();
+			});
+		});
+	}
+
+	stewardStop(ctx, evidence, completeGoal = false) {
+		if (this.stewardMode() === "worker") {
+			return { action: "nudge", reason: "Finish with break, or call continue if work remains." };
+		}
+		const ledger = this.forkLedgerPort();
+		const result = this.stewardFlight.stop({
+			...rootWork(ledger),
+			goalActive: evidence?.officialGoalActive ?? this.officialGoalActive,
+			completeGoal,
+		});
+		if (result.action === "park") this.stewardArmWake(ctx);
+		return result;
+	}
+
 	// -- Policy --------------------------------------------------------------
 
 	/**
@@ -926,6 +999,8 @@ export class SessionStation {
 			_currentDir: currentDir,
 			_dirSeq: dirSeq,
 			hostToolNames,
+			stewardMode: readOnly ? null : this.stewardMode(),
+			stewardAllowance: this.stewardAllowance?.snapshot().remaining ?? null,
 		};
 	}
 
@@ -1174,6 +1249,7 @@ export class SessionStation {
 	// -- Nudge -----------------------------------------------------------------
 
 	maybeNudge(message, ctx) {
+		if (this.stewardEnabled) return;
 		if (!message || message.role !== "assistant") return;
 		if (message.stopReason === "aborted" || message.stopReason === "error") return;
 		if (this.nudged.has(message)) return;
@@ -1240,7 +1316,9 @@ export class SessionStation {
 				this.anchor.clearRebase();
 			}
 			if (projection.usage) this.usage.noteSentContext(projection.usage);
-			return { messages: projection.messages };
+			return { messages: this.stewardEnabled
+				? withoutParkedGoal(projection.messages, this.stewardParkedIds)
+				: projection.messages };
 		} catch (error) {
 			this.noteError("context", error);
 			if (error?.code === "FOLD_ROLLBACK_FAILED") {
@@ -1257,6 +1335,7 @@ export class SessionStation {
 
 	commitRootRewind(ctx, plan = null) {
 		const committed = commitRootRewind(this, ctx, plan);
+		if (plan?.id) this.stewardAllowance?.settle(plan.id, committed);
 		// Releasing only the dispatch marker keeps `rewoundThisTurn` for the stop
 		// nudge that follows the turn being replaced.
 		settleRootRewind(this.rewindState(), plan, committed);
@@ -1264,6 +1343,7 @@ export class SessionStation {
 	}
 
 	abortRootRewind(plan = null) {
+		if (plan?.id) this.stewardAllowance?.settle(plan.id, false);
 		return clearPendingRootRewind(this, plan);
 	}
 
@@ -1666,6 +1746,7 @@ export class SessionStation {
 
 	/** Record the official goal's own status without deciding anything else. */
 	syncOfficialGoalState(status, enabled, goalId = null) {
+		if (status === "paused" || status === "dropped") this.stewardFlight?.resumeDispatch();
 		this.officialGoalActive = isOfficialGoalStatusActive(status, enabled);
 		if (typeof goalId === "string" && goalId !== "") {
 			this.lastOfficialGoalId = goalId;
@@ -1676,6 +1757,7 @@ export class SessionStation {
 	/** One `goal_updated` report from the host. */
 	onOfficialGoalUpdated(goal, state) {
 		const status = goal?.status ?? state?.goal?.status ?? null;
+		if (status === "paused" || status === "dropped") this.stewardFlight?.resumeDispatch();
 		const goalId = goal?.id ?? state?.goal?.id ?? null;
 		const decision = decideOfficialGoalChange({
 			herdEnabled: this.portTable?.herd === "on",
@@ -1754,7 +1836,14 @@ export class SessionStation {
 	 * `unreceivedChildren` is the same count the projection prints, so the tool
 	 * guard and the stop nudge cannot disagree about open work.
 	 */
-	checkGoalToolCall(op) {
+	checkGoalToolCall(op, ctx = null) {
+		if (this.stewardEnabled && op === "complete") {
+			const action = this.stewardStop(ctx, null, true);
+			if (action.action === "park") return { allowed: false, park: true };
+			if (action.action === "nudge") return { allowed: false, reason: action.reason };
+			if (action.action === "drain") return { allowed: false, reason: "Accept the ready reports before closing Goal." };
+			return { allowed: true };
+		}
 		const ledger = this.forkLedgerPort?.() ?? null;
 		const ownerId = this.forkOwnerId?.() ?? null;
 		const unreceived = ledger
@@ -1857,6 +1946,14 @@ export class SessionStation {
 	}
 
 	onSessionStop(ctx, evidence = null) {
+		if (this.stewardEnabled) {
+			if (evidence?.signal?.aborted || ["error", "aborted"].includes(evidence?.reason)) return undefined;
+			if (this.consumeRewoundTurn() || this.state?.relay?.pendingRewind || this.hasPendingChildRewind?.()) return undefined;
+			const result = this.stewardStop(ctx, evidence);
+			if (result.action === "drain") return stewardFeedback(this.stewardDrain());
+			if (result.action === "nudge") return stewardFeedback(result.reason);
+			return undefined;
+		}
 		return onSessionStop(this, ctx, evidence);
 	}
 
@@ -1870,6 +1967,7 @@ export class SessionStation {
 	 * anchored at the conversation ledger root regardless of depth.
 	 */
 	onUserAbort(ctx, evidence = null) {
+		this.stewardFlight?.resumeDispatch();
 		clearPendingRootRewind(this);
 		return cancelTree(this, "root", evidence?.reason ?? undefined);
 	}

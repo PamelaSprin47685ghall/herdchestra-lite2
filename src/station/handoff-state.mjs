@@ -187,6 +187,7 @@ export function commitRootRewind(station, ctx, plan = null) {
 		station.usage?.lastTotalInput ?? 0,
 		firstRestoredId,
 	);
+	if (!compacted && station.stewardEnabled) return false;
 	if (!compacted && manager) {
 		station.host?.session?.appendHistory?.(
 			manager,

@@ -44,6 +44,7 @@
  *   racing) keep working.
  */
 
+import { endsScopeTurn, isStewardControl } from "../steward/controls.mjs";
 import vm from "node:vm";
 import { renderYamlView } from "../format/yaml-view.mjs";
 import { coerceComplex } from "../core/primitives.mjs";
@@ -308,7 +309,10 @@ export async function jsTicket(
 		return errorResult("JS_BEGIN_INTERNAL_ERROR", String(error?.message ?? error));
 	}
 
-	const toolNames = Array.isArray(projection?.tools) ? projection.tools : [];
+	const advertised = Array.isArray(projection?.tools) ? projection.tools : [];
+	const toolNames = projection?.state?.stewardMode === "dispatch"
+		? [...new Set([...advertised, "read", "bash"])]
+		: advertised;
 	let currentState = projection?.state ?? {};
 
 	const refreshState = () => {
@@ -379,7 +383,7 @@ export async function jsTicket(
 					`Turn already terminated by scope_return: api.${name} is no longer available.`,
 				);
 			}
-			if (name === "scope_return" && beat.hasInFlightOps?.()) {
+			if (endsScopeTurn(name) && beat.hasInFlightOps?.()) {
 				throw new Error(
 					"MIXED_RETURN_TOOL_CALLS: cannot call scope_return while other api calls in this script are still in flight; await them first.",
 				);
@@ -439,12 +443,13 @@ export async function jsTicket(
 			// `details.stopLoop` to decide whether the loop ends. Surface those
 			// fields on the js result as well, so a caller sees the decision
 			// without reopening the inner result.
-			if (name.startsWith("scope_") && raw?.details && typeof raw.details === "object") {
+			if ((name.startsWith("scope_") || isStewardControl(name)) && raw?.details && typeof raw.details === "object") {
 				controlDetails = { ...(controlDetails ?? {}), ...raw.details };
 			}
 			if (raw?.details?.stopLoop === true) {
 				halted = true;
 				terminalDetails = raw.details;
+				if (raw.details.stewardPark === true) station.noteStewardPark?.(toolCallId);
 			}
 			let value;
 			try {
@@ -649,5 +654,8 @@ export async function jsTicket(
 			details: { ...details, code: "JS_UNCAUGHT" },
 		};
 	}
-	return textResult(text, details);
+	const advice = station.stewardAdvice?.();
+	return textResult(advice ? `${text}
+
+[panhandle] ${advice}` : text, details);
 }

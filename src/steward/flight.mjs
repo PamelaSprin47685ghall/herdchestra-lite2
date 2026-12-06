@@ -53,10 +53,23 @@ export function stewardFlight() {
       return true;
     },
 
-    stop({ completeGoal = false, goalActive = false } = {}) {
+    claimWake(hasReady) {
+      if (!hasReady || phase !== "parked" || wakePending) return false;
+      wakePending = true;
+      return true;
+    },
+
+    resumeDispatch() {
+      if (phase === "investigate") return false;
+      phase = "dispatch";
+      wakePending = false;
+      return true;
+    },
+
+    stop({ completeGoal = false, goalActive = false, readyCount = ready.length, runningCount = running.size } = {}) {
       if (phase === "investigate") return { action: "nudge", reason: "Use break or continue inside this scope." };
-      if (ready.length) return { action: "drain" };
-      if (running.size) {
+      if (readyCount) return { action: "drain" };
+      if (runningCount) {
         phase = "parked";
         return { action: "park", forwardGoalCompletion: false };
       }

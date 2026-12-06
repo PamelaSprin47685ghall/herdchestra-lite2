@@ -174,6 +174,7 @@ export function createStationRegistry(options = {}) {
 	}
 
 	const registry = {
+		steward14: options.steward14 === true,
 		/** The one frozen table chosen at startup; every reader shares it. */
 		ports() {
 			return resolvedPorts;

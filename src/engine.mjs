@@ -5,6 +5,7 @@
 // host supplies facts (`host`) and verbs (`tickets`); it receives one engine
 // and never reaches into a module.
 
+import { stewardControlTicket } from "./steward/ticket.mjs";
 import { buildPorts } from "./core/ports/build.mjs";
 import { isReadOnlySubagentPolicy } from "./core/policy.mjs";
 import { createStationRegistry } from "./station/registry.mjs";
@@ -35,6 +36,7 @@ function resolvePortsOrThrow(env, report) {
  */
 export function createEngine({ host = {}, tickets = {}, env = process.env, pricingCatalog = null, spawn = null } = {}) {
 	const ports = resolvePortsOrThrow(env, host.report?.record);
+	const steward14 = env.HERD_STEWARD_14 === "1";
 	// A fork tree spans agents, and the host builds the extension again for
 	// every child session. The wiring therefore belongs to the process, not to
 	// one engine: the parent registers a fork, the child's station must find
@@ -57,6 +59,7 @@ export function createEngine({ host = {}, tickets = {}, env = process.env, prici
 		ports: ports.names,
 		implementations: ports.implementations,
 		features: ports.features,
+		steward14,
 		forkWiring,
 		onStation: host.fork?.attachStation ?? null,
 		onStationRefresh: host.fork?.refreshStation ?? null,
@@ -85,7 +88,12 @@ export function createEngine({ host = {}, tickets = {}, env = process.env, prici
 		hasStation: (ctx) => registry.hasStation(ctx),
 		resetSession: (ctx) => registry.resetSession(ctx),
 		userAbort,
-		tools: createTools({ stationFor: (ctx) => registry.stationFor(ctx), tickets }),
+		steward14,
+		tools: createTools({
+			stationFor: (ctx) => registry.stationFor(ctx),
+			tickets,
+			stewardControl: steward14 ? stewardControlTicket : null,
+		}),
 		scopes,
 		text: Object.freeze({
 			preload: () => preloadDocs() + preloadSkills(),

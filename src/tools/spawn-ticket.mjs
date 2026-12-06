@@ -257,7 +257,10 @@ export async function spawnChildTicket(spec, ports) {
 			// second pass cannot rewind twice.
 			const pending = childStation?.consumeChildRewind?.() ?? null;
 			if (!pending) return false;
-			if (bracket?.abandonRequested === true) return false;
+			if (bracket?.abandonRequested === true) {
+				childStation.stewardAllowance?.settle(pending.id, false);
+				return false;
+			}
 			const manager = childStation.manager ?? null;
 			if (!hasOrigin || !manager) {
 				throw new Error("child rewind requested without a rewindable branch manager");
@@ -285,6 +288,7 @@ export async function spawnChildTicket(spec, ports) {
 					session.messages.splice(0, session.messages.length, ...rewound.rebuilt);
 				}
 			}
+			childStation.stewardAllowance?.settle(pending.id, rewound?.applied === true || Array.isArray(rewound?.rebuilt));
 			resetReturnNudges(bracket);
 			before = messagesOf(session).length;
 			const reborn = formatRebornPrompt({

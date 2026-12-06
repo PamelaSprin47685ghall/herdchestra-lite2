@@ -22,6 +22,7 @@ import {
 	returnTicket,
 } from "./tickets.mjs";
 import { errorResult } from "./results.mjs";
+import { stewardControls } from "../steward/controls.mjs";
 import { renderYamlView } from "../format/yaml-view.mjs";
 
 const ESSENTIAL = "essential";
@@ -107,8 +108,14 @@ export function createCoreTools({ tickets = {} } = {}) {
  * snapshot (`host.tools.execute`), with the live `ctx` passed through
  * untouched so the host's approval and dialog fences keep working.
  */
-export function createTools({ stationFor, tickets }) {
-	const core = createCoreTools({ tickets });
+export function createTools({ stationFor, tickets, stewardControl = null }) {
+	const steward14 = typeof stewardControl === "function";
+	const core = steward14
+		? Object.fromEntries(Object.keys(stewardControls).map(name => [
+			name, (station, callId, args, ctx, signal, frameId) =>
+				stewardControl(station, name, args, { callId, ctx, signal, frameId }),
+		]))
+		: createCoreTools({ tickets });
 	const jsTool = {
 		name: JS_TOOL_NAME,
 		label: "JS",
@@ -194,9 +201,18 @@ export function createTools({ stationFor, tickets }) {
 				signal ?? null,
 				toolCallId,
 			);
-			return renderControlContent(result);
+			const rendered = renderControlContent(result);
+			const advice = steward14 && name === "todo" ? station.stewardAdvice?.() : null;
+			return advice ? { ...rendered, content: [...rendered.content, { type: "text", text: advice }] } : rendered;
 		},
 	});
+	if (steward14) {
+		return Object.freeze([
+			jsTool,
+			...Object.entries(stewardControls).map(([name, spec]) =>
+				controlTool(name, spec.description, spec.parameters)),
+		]);
+	}
 	return Object.freeze([
 		jsTool,
 		controlTool("scope_fork", FORK_DESCRIPTION, scopeForkParameters),

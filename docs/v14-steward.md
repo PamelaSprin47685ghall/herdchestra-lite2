@@ -52,8 +52,18 @@ Working spec for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `5
 
 ## Current branch checkpoint
 
-Initial small synchronous loop and policy tests pass under Node. The policy is
-wired into the existing native/JS host admission routes behind the new Steward
-mode seam; the station must still attach and drive that mode. Native tools,
-compaction, ready-report wake and Goal wiring are not complete yet. Don't expose
-this as a finished 14.0. Preserve the desktop checkout; work here only.
+- Set `HERD_STEWARD_14=1` to exercise the integrated preview. The normal
+  legacy catalog remains unchanged until actual OMP tests establish readiness.
+- The host activation tests cover both native and JS dispatch, same-session
+  investigation, two direct async jobs, ready-report wake with a live Goal
+  and a genuinely blocked native completion. Separate tests check matched
+  audit/provider history, unhandled Promise regression and allowance commits.
+- OMP 19.4.5 RPC startup was tested in a separate empty network namespace
+  with an isolated home and dummy model key. get_state/dumpTools advertised
+  exactly one todo with mode/task, break, continue, js, and native goal;
+  there were no scope_* tools. This was registration only, not a model turn.
+- Pending before release: full offline OMP replay for async worker launch,
+  continued compaction and Goal resume. Verify alias/tool registry at the wire,
+  hard denial on all bridged mutation routes, pause/finish races, and no new
+  model call while idle. Finish any correctness gaps those tests surface,
+  then make v14 default and prune legacy code not needed for 13.x sessions.

@@ -1,0 +1,94 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { activate } from "../../host-omp/src/main.mjs";
+import { createBracketLedger, markReady, registerFork } from "../../src/scope/ledger-brackets.mjs";
+import { executeWrappedGoalTool } from "../../host-omp/src/host/tickets/goal.mjs";
+
+function wireFakeHost() {
+  const handlers = new Map(), tools = new Map(), commands = new Set(), wakes = [];
+  const pi = {
+    on(event, handler) {
+      if (!handlers.has(event)) handlers.set(event, []);
+      handlers.get(event).push(handler);
+    },
+    registerTool(tool) { tools.set(tool.name, tool); },
+    registerCommand(name) { commands.add(name); },
+    sendUserMessage(text) { wakes.push(text); return Promise.resolve(); },
+    getSession() { return null; },
+  };
+  return { pi, tools, commands, wakes };
+}
+
+function context() {
+  const entries = [];
+  const manager = {
+    getSessionId: () => "v14-fake",
+    getLeafId: () => null,
+    getBranch: () => entries,
+    buildSessionContext: () => ({ messages: [] }),
+    appendCustomEntry(customType, data) {
+      entries.push({ type: "custom", customType, data });
+      return null;
+    },
+  };
+  return { sessionManager: manager, agentMessages: [], abort() {} };
+}
+
+test("actual host activation for the preview drives one native/JS Steward session", async () => {
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, { HERD_STEWARD_14: "1" });
+  assert.deepEqual([...host.tools.keys()], ["js", "todo", "break", "continue"]);
+  assert.equal(host.commands.has("herd-goal"), false);
+  const station = engine.station(ctx);
+  assert.equal(station.stewardMode(), "dispatch");
+  const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
+  const call = await invoke("todo", "one", { mode: "sync", task: "inspect" });
+  assert.equal(call.details.result.mode, "sync");
+  assert.equal(station.stewardMode(), "investigate");
+  assert.match(station.onSessionStop(ctx)?.additionalContext ?? "", /break or continue/);
+  const finish = await invoke("js", "two", { code: "await api.break({})" });
+  assert.equal(finish.isError, undefined);
+  assert.equal(station.stewardMode(), "dispatch");
+});
+
+test("preview Goal waits for a real root ledger completion without completing the host Goal", async () => {
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, { HERD_STEWARD_14: "1" });
+  const station = engine.station(ctx);
+  const ledger = createBracketLedger();
+  station.forkLedgerPort = () => ledger;
+  assert.equal(registerFork(ledger, {
+    forkId: "test", scopeId: "test", path: "/reviewer.test", ownerId: "root",
+    levelKey: "level", occam: "job", invariant: "contract", budget: {}, depth: 0,
+  }).ok, true);
+  let completions = 0;
+  const native = { execute() { completions++; return { content: [] }; } };
+  const stopped = await executeWrappedGoalTool({ op: "complete" }, ctx, station, native);
+  assert.equal(stopped.details.stewardPark, true);
+  assert.equal(completions, 0);
+  markReady(ledger, "test", { ok: true, record: "actual report" });
+  await Promise.resolve();
+  assert.equal(host.wakes.length, 1);
+  assert.match(host.wakes[0], /actual report/);
+  await executeWrappedGoalTool({ op: "complete" }, ctx, station, native);
+  assert.equal(completions, 1);
+});
+
+test("flat todo sends two independent async jobs to the real fork ticket", async () => {
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, { HERD_STEWARD_14: "1" });
+  const station = engine.station(ctx);
+  const ledger = createBracketLedger();
+  const launched = [];
+  station.forkLedgerPort = () => ledger;
+  station.childSpawnPort = () => spec => launched.push(spec);
+  station.forkWindowPort = () => 200000;
+  station.forkMeasuredBasePort = () => 1000;
+  const todo = host.tools.get("todo");
+  const a = await todo.execute("async-a", { mode: "async", task: "implement" }, null, null, ctx);
+  const b = await todo.execute("async-b", { mode: "async", task: "test" }, null, null, ctx);
+  assert.equal(a.details.result?.started, true, JSON.stringify(a));
+  assert.equal(b.details.result?.started, true, JSON.stringify(b));
+  assert.equal(launched.length, 2);
+  assert.ok(launched.every(job => job.callerId === "root" && job.childDepth === 1));
+});

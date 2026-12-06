@@ -173,7 +173,7 @@ export function wireHooks(pi, engine) {
 	// `/herd-goal` is the alias path. In a TUI `/goal` keeps its built-in
 	// command, so the official grammar stays the only one there is.
 	try {
-		pi.on("input", (event, ctx) => handleGoalInput(event, ctx, stationOf(ctx), pi));
+		if (!engine.steward14) pi.on("input", (event, ctx) => handleGoalInput(event, ctx, stationOf(ctx), pi));
 	} catch (error) {
 		record("hooks", error, { missing: ["input"], optional: true });
 	}

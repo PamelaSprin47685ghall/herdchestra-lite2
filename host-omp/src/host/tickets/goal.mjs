@@ -390,7 +390,11 @@ export async function executeWrappedGoalTool(args, ctx, station = null, nativeTo
 	try {
 		const op = typeof args?.op === "string" ? args.op.trim() : "";
 		if (typeof station?.checkGoalToolCall === "function") {
-			const gate = station.checkGoalToolCall(op);
+			const gate = station.checkGoalToolCall(op, ctx);
+			if (gate?.park === true) {
+				station.noteStewardPark?.(call.callId);
+				return { content: [{ type: "text", text: "Waiting for asynchronous work." }], details: { stopLoop: true, stewardPark: true } };
+			}
 			if (gate?.allowed === false) {
 				return {
 					content: [{ type: "text", text: gate.reason ?? "This goal operation is not allowed now." }],

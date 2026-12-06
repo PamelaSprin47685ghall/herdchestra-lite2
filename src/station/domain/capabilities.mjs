@@ -101,6 +101,8 @@ function idleHandsSummary(runningByRole) {
  */
 export function projectCapabilities({
 	isChild = false,
+	stewardMode = null,
+	stewardAllowance = null,
 	readOnly = false,
 	role = null,
   	autopilot = false,
@@ -129,7 +131,18 @@ export function projectCapabilities({
 				}
 			: null;
 
-	if (readOnly === true) {
+	if (stewardMode !== null && readOnly !== true) {
+		mode = stewardMode === "worker" ? "SUBSCOPE" : stewardMode === "investigate" ? "INVESTIGATE" : "STEWARD";
+		const set = new Set(mode === "STEWARD" ? ["todo", "ask", "goal"] : ["break", "continue"]);
+		if (mode !== "STEWARD") {
+			for (const name of hostToolNames) {
+				if (EXCLUDED_HOST_TOOLS.has(name) || name.startsWith("scope_") || name === "task") continue;
+				if (mode === "INVESTIGATE" && !["read", "bash", "grep", "glob", "find", "ast_grep", "lsp"].includes(name)) continue;
+				set.add(name);
+			}
+		}
+		tools = [...set].sort();
+	} else if (readOnly === true) {
 		// A read-only subagent is not a scope: its api is exactly the host's
 		// read tier, so `api.bash` cannot exist and a direct call cannot pass.
 		mode = "SUBSCOPE";
@@ -181,6 +194,7 @@ export function projectCapabilities({
 
 	const state = {
 		mode,
+		...(stewardMode !== null ? { stewardMode, localTurns: stewardAllowance } : {}),
 		...(typeof role === "string" && role !== "" ? { role } : {}),
 		scope: isChild || readOnly ? selfPath : "/",
 		...(abandonedInfo ? { abandoned: abandonedInfo } : {}),

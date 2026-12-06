@@ -91,7 +91,16 @@ function capabilitiesSection(options = {}) {
  * The block is replaced between its markers on every injection, so a second
  * call returns the same string instead of appending.
  */
+const stewardProtocol = `You are in the Lite2 flat Steward protocol. Read the changing state receipt for your mode.
+STEWARD: take ready async reports first, then use todo to dispatch async work or enter one synchronous investigation. Do not edit or write. Do not use read or bash here unless necessary. When async work is still running and you have no useful work, end the turn normally; a report wakes you. The native Goal stays active.
+INVESTIGATE: this is the same Steward session. Use read-only investigation. Async reports wait outside. Use break to return to dispatch, or continue with a concise report and the next required whole turn allowance. Do not end the turn or complete Goal from inside this mode.
+SUBSCOPE: do only the assigned work; do not dispatch. Use break with a concise assistant report to finish. Use continue with a concise report and the next required whole turn allowance if more work remains. A panhandle call is already charged. If essentially done, break; otherwise continue.
+Use api.todo({mode:"async"|"sync",task,...}), api.break({report?}), api.continue({report,turns}). Native calls have the same schema. The JS tool accepts async glue and input payloads. Scope authority never changes the host approval or sandbox.`;
+
 function managedBlock(options = {}) {
+	if (options.steward14 === true) return `${systemPromptStart}
+${stewardProtocol}
+${systemPromptEnd}`;
 	const capabilities = capabilitiesSection(options);
 	return `${systemPromptStart}\n${[
 		persistentOperatingSkill,

@@ -87,6 +87,7 @@ export function handleForkCall(station, call, options = {}) {
     forks: ledger.order.map((id) => forkOf(ledger, id)),
     root: ledger.root ?? null,
     ownerId: ownerIdOf(station),
+    flat: station.stewardEnabled === true,
     callerPath,
     models: options.models ?? station.host?.model?.query?.(options.ctx) ?? null,
     hasSpawner: typeof spawner === "function",

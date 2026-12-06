@@ -428,6 +428,7 @@ function onBeforeAgentStart(station, event, ctx) {
 	const prompt = injectSystemPrompt(event?.systemPrompt, {
 		features: station.state?.features,
 		toolSpecs: specs,
+		steward14: station.stewardEnabled === true,
 	});
 	const promptChanged = prompt !== event?.systemPrompt;
 	const result = promptChanged ? { systemPrompt: prompt } : undefined;

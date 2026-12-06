@@ -51,6 +51,7 @@ export function handleReturnCall(station, call, options = {}) {
   const selfForkId =
     identity && typeof identity.forkId === "string" ? identity.forkId : "";
   const isRoot = selfForkId === "";
+  const flat = station.stewardEnabled === true;
   const ledger = ledgerOf(station);
   if (!isRoot && !ledger) {
     return errorResult("FORK_LEDGER_UNAVAILABLE", E["fork-ledger-unavailable"]);
@@ -98,7 +99,7 @@ export function handleReturnCall(station, call, options = {}) {
       return errorResult("ROOT_REWIND_UNAVAILABLE", E["return-rewind-unavailable"]);
     }
     const messages = messagesOf(station);
-    const report = formatGenerationReport(
+    const report = flat ? decision.dafny : formatGenerationReport(
       messages,
       childRecordStart(messages, record),
       decision.dafny,
@@ -132,7 +133,7 @@ export function handleReturnCall(station, call, options = {}) {
   // `onAgentEnd` dispatches the host rewind ticket.
   if (decision.kind === "rewind" && decision.scope === "root") {
     const messages = messagesOf(station);
-    const report = formatGenerationReport(messages, 0, decision.dafny);
+    const report = flat ? decision.dafny : formatGenerationReport(messages, 0, decision.dafny);
     const pendingRewind = {
       ...decision.pendingRewind,
       report,
@@ -171,7 +172,7 @@ export function handleReturnCall(station, call, options = {}) {
   const isAbandoned = decision.abandoned === true;
   if (station.setChildOutcome) {
     const messages = messagesOf(station);
-    renderedRecord = formatGenerationReport(
+    renderedRecord = flat ? decision.dafny : formatGenerationReport(
       messages,
       childRecordStart(messages, record),
       decision.dafny,

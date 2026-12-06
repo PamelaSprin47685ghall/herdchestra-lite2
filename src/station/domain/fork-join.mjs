@@ -210,6 +210,7 @@ export function decideRegister({
 	root = null,
 	callerPath = "/",
 	ownerId = "",
+	flat = false,
 	models = null,
 	hasSpawner = false,
 	pricedChars = [],
@@ -283,7 +284,7 @@ export function decideRegister({
 				targetRole: role,
 			};
 		}
-		if (role === ROLE_REVIEWER) {
+		if (role === ROLE_REVIEWER && !flat) {
 			const active = runningReviewer(records);
 			const batched = next.find((entry) => entry.role === ROLE_REVIEWER);
 			if (active || batched) {

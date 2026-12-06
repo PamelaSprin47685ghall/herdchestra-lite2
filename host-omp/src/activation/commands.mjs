@@ -22,7 +22,7 @@ export function wireCommands(pi, engine) {
 		description: "Feature switches: /herd [feature [state [text...]]]",
 		handler: (args, ctx) => notify(ctx, stationOf(ctx).onHerdCommand(args)),
 	});
-	pi.registerCommand?.("herd-goal", {
+	if (!engine.steward14) pi.registerCommand?.("herd-goal", {
 		description:
 			"Start one goal session: /herd-goal <instruction> (alias for the official /goal; works in TUI, RPC, print, and headless. Bare /herd-goal turns goal mode off)",
 		handler: async (args, ctx) =>

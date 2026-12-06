@@ -53,6 +53,7 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
   assert.match(todo.description, /pipeline stages, not a task-type menu[\s\S]*1\) sync steward for thorough pre-branch reconnaissance[\s\S]*2\) async qa[\s\S]*3\) sync devops/);
   assert.match(brk.description, /never push unfinished investigation into DevOps[\s\S]*dispatch async QA TDD RED todo\(s\) before opening sync DevOps GREEN/);
   assert.deepEqual(todo.parameters.required, ["mode", "role", "task", "budget"]);
+  assert.match(todo.parameters.properties.path.description, /Sync Steward\/DevOps: omit path entirely.*Async QA:.*\/parser\/tests.*not a filename.*Put test filenames in task/);
   const devopsCall = await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect parser/parser.go", budget: unlimited });
   assert.deepEqual(devopsCall.details.result, { mode: "sync", role: "devops", sameSession: true });
   assert.match(devopsCall.content[0].text, /Entered sync DevOps in this same session[\s\S]*Do NOT re-read unchanged files/);
@@ -67,8 +68,13 @@ test("plain paths and typed allowances are enforced, while DevOps is synchronous
   const seen = [];
   const s = { ...own(), setAllowance: value => seen.push(value) };
   const async = { mode: "async", role: "qa", task: "test", path: "/parser/tests", budget: unlimited };
-  for (const path of ["/reviewer.test", "/parser//tests", "/parser/../tests", "parser/tests"]) {
-    assert.equal((await call("todo", { ...async, path }, s, {})).details.code, "INVALID_TODO");
+  const syncError = await call("todo", { mode: "sync", role: "steward", task: "inspect", path: "/parser/recon", budget: unlimited }, s, {});
+  assert.equal(syncError.details.code, "INVALID_TODO");
+  assert.match(syncError.content[0].text, /delete the path key entirely/);
+  for (const path of ["/reviewer.test", "/parser//tests", "/parser/../tests", "parser/tests", "/parser/test_parser.py"]) {
+    const result = await call("todo", { ...async, path }, s, {});
+    assert.equal(result.details.code, "INVALID_TODO");
+    assert.match(result.content[0].text, /job label like \/parser\/tests, not a filename/);
   }
   assert.equal((await call("todo", { ...async, budget: { kind: "turns", turns: -1 } }, s, {})).details.code, "INVALID_BUDGET");
   assert.equal((await call("todo", { mode: "sync", role: "devops", task: "implement", budget: { kind: "turns", turns: 21 } }, s, {})).isError, undefined);

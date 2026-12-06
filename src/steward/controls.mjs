@@ -10,7 +10,7 @@ export const stewardControls = Object.freeze({
         mode: { type: "string", enum: ["async", "sync"] },
         task: { type: "string", minLength: 1 },
         role: { type: "string", enum: ["steward", "qa", "devops"] },
-        path: { type: "string", pattern: stewardPathPattern, maxLength: 240, description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope." },
+        path: { type: "string", pattern: stewardPathPattern, maxLength: 240, description: "Sync Steward/DevOps: omit path entirely. Async QA: use a slash-prefixed job label like /parser/tests, not a filename (no .py or .go). Put test filenames in task." },
         budget: stewardBudgetSchema,
       },
     },
@@ -53,7 +53,7 @@ export async function executeStewardControl(name, args, station, { dispatch, del
       if (turns === undefined) return errorResult("INVALID_BUDGET", 'Use {kind:"turns",turns:N} or {kind:"unlimited"}.');
       if (args.mode === "sync") {
         if (!["steward", "devops"].includes(args.role) || args.path !== undefined) {
-          return errorResult("INVALID_TODO", "Sync requires steward or devops, without a job path.");
+          return errorResult("INVALID_TODO", "For sync, use role steward or devops and delete the path key entirely. Do not retry with a different path.");
         }
         const phase = args.role === "devops" ? "develop" : "investigate";
         if (!station.investigate(phase)) return errorResult("SCOPE_BUSY", "Cannot start another scope.");
@@ -67,7 +67,7 @@ export async function executeStewardControl(name, args, station, { dispatch, del
         });
       }
       if (args.role !== "qa" || !stewardPath(args.path)) {
-        return errorResult("INVALID_TODO", "Async requires QA and a plain absolute job path such as /parser/tests.");
+        return errorResult("INVALID_TODO", "For async QA, set path to a job label like /parser/tests, not a filename. Put the filename in task.");
       }
       // The ticket must register before launching. The registration owns the
       // park race; there is no await between allocating the slot and launch.

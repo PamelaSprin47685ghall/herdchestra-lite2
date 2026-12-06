@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.3]
+
+- Guide async QA to cover meaningful interactions between requirements, prioritizing high-risk combinations and using compact table-driven assertions. Give Steward the option to split these combinations into disjoint QA assignments.
+
 ## [17.0.2]
 
 - Ask asynchronous QA to derive exact counterexamples against foreseeable implementation shortcuts, without exceeding the task contract. Keep coverage for the same inherited provider request prefix with and without explicit cache keys.

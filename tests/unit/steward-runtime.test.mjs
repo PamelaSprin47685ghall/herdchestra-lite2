@@ -270,9 +270,10 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   assert.match(qaGuide, /as an adversary, not DevOps's cheerleader[\s\S]*inherited the root prefix from Steward reconnaissance[\s\S]*catching lazy or sloppy code red-handed[\s\S]*exploit DevOps's predictable blind spots[\s\S]*embarrassed immediately at integration/);
   assert.match(qaGuide, /ferocious, audacious craftsmanship—leave nothing on the table until nothing remains worth changing/);
   assert.match(qaGuide, /Be ferocious: hunt and falsify[\s\S]*Be audacious: weaponize the agreed contract into adversarial minimal counterexamples/);
+  assert.match(qaGuide, /Method \(Constrained Combinatorial Testing \+ compact table-driven signatures\): first compress the raw requirement text into an ordered list of size N[\s\S]*physically meaningful subsets of its 2\^N power set[\s\S]*prioritizing the most error-prone subsets first[\s\S]*Keep tests anti-spaghetti and DRY: drive those subsets through a clean parameterized table\/harness where each row maps a requirement subset to a compact observable outcome signature/);
   assert.match(qaGuide, /only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
-  assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command/);
-  assert.match(stewardCompactGuide("QA"), /ferocious, audacious adversary exploiting lazy DevOps blind spots/);
+  assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command, covered requirement subsets/);
+  assert.match(stewardCompactGuide("QA"), /ferocious, audacious adversary exploiting lazy DevOps blind spots via Constrained Combinatorial Testing \(ordered list of size N -> physically meaningful subsets of 2\^N, error-prone first\) using compact table-driven outcome signatures \(no spaghetti\)/);
   assert.match(launched[0].receipt, /adversarial asynchronous worker[\s\S]*exploiting lazy DevOps blind spots with ferocious, audacious craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance/);
   assert.ok(!/scope_join|reviewer|invariant/.test(launched[0].receipt));
 

@@ -55,6 +55,7 @@ function isClosedSnapshotBranch(branch) {
 }
 import { createBranchAgentRegistry } from "./branch-agents.mjs";
 import { createHash } from "node:crypto";
+import { pinQaToolPrefix, stewardToolPrefix } from "./qa-cache-prefix.mjs";
 
 function frameDigest(value) {
 	try {
@@ -587,6 +588,7 @@ export function deriveBranchConfig(options = {}) {
  * no agent id, a manager that cannot proxy, or a factory refusal.
  */
 export async function createBranchSession(options = {}) {
+	const qaPrefix = options.flatQa === true ? stewardToolPrefix(options.session) : null;
 	const baseAgentRegistry =
 		options.agentRegistry === undefined && options.baseAgentRegistry === undefined
 			? await loadHostAgentRegistry()
@@ -660,6 +662,8 @@ export async function createBranchSession(options = {}) {
 	if (!created || typeof created.session !== "object" || created.session === null) {
 		return fail(BRANCH_SESSION_REASONS.CREATE_RETURNED_NOTHING);
 	}
+
+	pinQaToolPrefix(created.session, qaPrefix);
 
 	// Route this flow's tool approvals to the owner interface under the flow's
 	// label. The result's setToolUIContext is the host's public seam; a flow is

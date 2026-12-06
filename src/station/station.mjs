@@ -1895,6 +1895,7 @@ export class SessionStation {
 	 * guard and the stop nudge cannot disagree about open work.
 	 */
 	checkGoalToolCall(op, ctx = null) {
+		if (this.stewardMode() === "worker") return { allowed: false, reason: "Goal belongs to Steward; QA must report with break." };
 		if (this.stewardEnabled && !this.stewardEngaged()) return { allowed: true };
 		if (this.stewardEnabled && op === "complete") {
 			const action = this.stewardStop(ctx, null, true);

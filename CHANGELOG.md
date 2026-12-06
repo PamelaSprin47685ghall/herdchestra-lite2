@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.1]
+
+- Preserve the exact Steward tool definitions on matching OpenAI-compatible QA branches, without transferring tool execution permissions. Add a loopback OMP regression for the serialized request prefix.
+
 ## [17.0.0]
 
 - Make the constitution live: the protocol-neutral stance is injected into every managed prompt, and the Steward application is injected for the flat Steward protocol. Anti-Goodhart, candor, Chesterton's fence, DRY/KISS, verifier rigor, the decision method, verification economy, records, and communication now reach the model instead of living in a legacy-only file.

@@ -18,6 +18,7 @@ shouldActivatePrintGoal,
 import { record } from "../host/diagnostics.mjs";
 import { installContextPreparation } from "../host/context-preparation.mjs";
 import { wireProviderObservation } from "../host/provider-observer.mjs";
+import { applyQaToolPrefix, observeStewardToolPrefix } from "../host/qa-cache-prefix.mjs";
 import { pinAppendOnlyHistory } from "../host/cache-policy.mjs";
 
 
@@ -170,7 +171,7 @@ export function wireHooks(pi, engine) {
   		if (session && !boundSessions.has(session)) return bindSession(ctx);
   		return stationOf(ctx);
   	};
-	wireProviderObservation(pi, engine);
+
 	// `/herd-goal` is the alias path. In a TUI `/goal` keeps its built-in
 	// command, so the official grammar stays the only one there is.
 	try {
@@ -181,14 +182,19 @@ export function wireHooks(pi, engine) {
 	} catch (error) {
 		record("hooks", error, { missing: ["input"], optional: true });
 	}
-	pi.on("before_provider_request", (_event, ctx) => {
+	pi.on("before_provider_request", (event, ctx) => {
 		const station = stationOf(ctx);
-		if (station.stewardEngaged?.()) {
-			const session = dispatchSession(ctx);
-			pinAppendOnlyHistory(session?.settings ?? session?.extensionRunner?.sessionSettings);
-		}
 		station.noteScopeRequest?.();
+		const mode = station.stewardMode?.();
+		if (mode == null) return undefined;
+		const session = dispatchSession(ctx);
+		if (!session) return undefined;
+		if (mode !== "native") pinAppendOnlyHistory(session.settings ?? session.extensionRunner?.sessionSettings);
+		if (mode === "worker") return applyQaToolPrefix(session, event?.payload, ctx?.model);
+		if (mode === "dispatch" || mode === "native") observeStewardToolPrefix(session, event?.payload, ctx?.model);
+		return undefined;
 	});
+	wireProviderObservation(pi, engine);
 	pi.on("session_start", (_event, ctx) => {
 		const station = bindSession(ctx);
 		if (!needsGoalPreload(ctx)) {

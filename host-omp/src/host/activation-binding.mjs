@@ -106,6 +106,7 @@ export function resolveStationBinding(station, ctx, forkWiring, options = {}) {
   							spec.sessionManager ?? spec.manager ?? stationView(station).manager() ?? null,
 						flowId: spec.agentId,
 						sourceToolCallId: spec.sourceToolCallId,
+						flatQa: spec.flat === true,
 						upscopeSnapshotLeafId: spec.upscopeSnapshotLeafId,
 						agentDisplayName: spec.path ?? spec.scopeId,
 						ui: childIdentity ? null : (ctx?.ui ?? null),

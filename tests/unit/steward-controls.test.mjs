@@ -49,6 +49,9 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
   });
   assert.deepEqual(tools.map(t => t.name), ["js", "todo", "break"]);
   const todo = tools.find(t => t.name === "todo");
+  const brk = tools.find(t => t.name === "break");
+  assert.match(todo.description, /pipeline stages, not a task-type menu[\s\S]*1\) sync steward for thorough pre-branch reconnaissance[\s\S]*2\) async qa[\s\S]*3\) sync devops/);
+  assert.match(brk.description, /never push unfinished investigation into DevOps[\s\S]*dispatch async QA TDD RED todo\(s\) before opening sync DevOps GREEN/);
   assert.deepEqual(todo.parameters.required, ["mode", "role", "task", "budget"]);
   assert.deepEqual((await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect", budget: unlimited })).details.result,
     { mode: "sync", role: "devops", task: "inspect" });

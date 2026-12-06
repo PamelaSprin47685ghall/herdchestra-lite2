@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [16.0.3]
+
+- Align out-of-scope reminders, tool descriptions, and QA receipts with the ordered Steward reconnaissance, QA, and DevOps workflow.
+
 ## [16.0.2]
 
 - Investigate once in a read-only Steward scope before branching to QA and DevOps so both inherit the same contracts and file boundaries.

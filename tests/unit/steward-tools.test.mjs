@@ -19,12 +19,13 @@ test("Steward write tools and LSP mutators stay hard-denied in both modes", () =
 
 test("out-of-scope read or bash preserves the real result and adds a correction", () => {
   const result = { content: [{ type: "text", text: "real error" }], isError: true, details: { exitCode: 2 } };
-  for (const name of ["read", "bash", "grep"]) {
+  for (const name of ["read", "bash", "grep", "glob", "find", "ast_grep"]) {
     const policy = stewardToolPolicy(name, {}, "dispatch");
     assert.equal(policy.denied, false);
     const warned = withStewardWarning(result, policy);
     assert.equal(warned.content[0], result.content[0]);
     assert.match(warned.content[1].text, /outside a scope/);
+    assert.match(warned.content[1].text, /sequential stages rather than a task-type menu[\s\S]*do not jump straight to a monolithic DevOps todo[\s\S]*open a read-only sync Steward todo first[\s\S]*never defer real investigation to DevOps[\s\S]*dispatch async QA TDD RED todo\(s\) before opening sync DevOps GREEN/);
     assert.equal(warned.details, result.details);
     assert.equal(warned.isError, true);
     assert.equal(withStewardWarning(result, stewardToolPolicy(name, {}, "investigate")), result);

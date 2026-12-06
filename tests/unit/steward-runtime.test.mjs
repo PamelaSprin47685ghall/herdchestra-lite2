@@ -175,10 +175,11 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   const stewardText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   const anchors = [
     "Always look to the far horizon of the task graph: keep the topological critical path in your own synchronous session, and dispatch every off-critical-path branch asynchronously",
-    "The Golden Workflow is this philosophy in action",
-    "drain ready QA reports first",
-    "1. Split & reconnoiter first:",
+    "The Golden Workflow is this philosophy in action—Steward/QA/DevOps are sequential stages of one task, never a task-type menu",
+    "Drain ready QA reports first",
+    "1. Split & reconnoiter thoroughly before branching (dedicated stage):",
     "reconnoitering before branching beats branching before reconnoitering",
+    "itching to make the first edit—only then call break to fork",
     "2. Fan out TDD RED + implement GREEN together:",
     "3. Break after GREEN & pipeline or park outside:",
     "4. Integrate in DevOps:",
@@ -191,10 +192,12 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
     assert.ok(next > cursor, `missing or out-of-order anchor: ${anchor}`);
     cursor = next;
   }
+  assert.match(stewardText, /never map an implementation task straight to a monolithic DevOps todo, and an outer file or directory peek is not reconnaissance/);
+  assert.match(stewardText, /skimping here to investigate later inside DevOps starves QA of context[\s\S]*invalidate QA's contract/);
   assert.match(stewardText, /TDD RED[\s\S]*never just re-running old suites/);
   assert.match(stewardText, /neither QA-vs-DevOps nor QA-vs-QA edits the same file/);
   assert.match(stewardText, /Shard QA horizontally/);
-  assert.match(stewardText, /independently testable contract exists, test authoring is off the implementation critical path—do not wait for implementation to finish before dispatching async QA, unless you can prove the contract cannot be separated/);
+  assert.match(stewardText, /independently testable contract exists, test authoring is off the implementation critical path—do not wait for implementation to finish before dispatching async QA, and never open a sync DevOps implementation todo with zero async QA in flight unless you explicitly state concrete proof why no contract can be separated from the code/);
   assert.match(stewardText, /No scope is open here: do not call break/);
   assert.doesNotMatch(stewardText, /\bcontinue\b|scope_join|scope_return|canStop|autopilot/);
 
@@ -204,7 +207,7 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   })).details.result.role, "steward");
   const investigateText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   assert.match(investigateText, /mode: INVESTIGATE/);
-  assert.match(investigateText, /Investigate read-only[\s\S]*feeds both QA and DevOps through the shared prefix[\s\S]*disjoint file ownership[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
+  assert.match(investigateText, /Investigate read-only[\s\S]*fork point that feeds both QA and DevOps through the shared prefix[\s\S]*never do a token skim here and push real investigation into DevOps[\s\S]*only the first edit remains \(itching to write\)[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
   assert.equal((await invoke("break", "inv-done", { report: "parseExpr(src) -> AST; QA owns tests/*, DevOps owns src/*" })).details.result.mode, "dispatch");
 
   // Step 2: Same-turn horizontal async QA RED fan-out followed immediately by sync DevOps GREEN.
@@ -224,12 +227,16 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
 
   const devopsText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   assert.match(devopsText, /mode: DEVOPS/);
+  assert.match(devopsText, /DevOps is for decisive execution, not deferred reconnaissance[\s\S]*entered after a shallow skim[\s\S]*call break now/);
   assert.match(devopsText, /never files owned by running QA[\s\S]*do not wait or poll for QA inside a sync scope/);
   assert.match(devopsText, /run the QA-authored tests and necessary regressions/);
 
   const qaGuide = stewardReceiptGuide("QA");
-  assert.match(qaGuide, /TDD RED[\s\S]*only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
+  assert.match(qaGuide, /craftsmanship[\s\S]*ferocious, audacious master leaving nothing on the table until nothing remains worth changing/);
+  assert.match(qaGuide, /Be ferocious: aim to falsify[\s\S]*Be audacious: derive adversarial minimal counterexamples/);
+  assert.match(qaGuide, /only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
   assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command/);
+  assert.match(launched[0].receipt, /ferocious, audacious craftsmanship/);
 
   // Step 3: DevOps breaks after GREEN; outer Steward parks while QA is still running, then wakes on report.
   assert.equal((await invoke("break", "dev-green-done", { report: "GREEN written in src/parser.mjs" })).details.result.mode, "dispatch");

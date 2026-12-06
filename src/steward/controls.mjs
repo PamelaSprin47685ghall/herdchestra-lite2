@@ -3,7 +3,7 @@ import { stewardBudgetSchema, stewardBudgetTurns, stewardPath, stewardPathPatter
 
 export const stewardControls = Object.freeze({
   todo: {
-    description: "Dispatch QA asynchronously (report only), or switch this session to synchronous Steward investigation or DevOps implementation/integration.",
+    description: "Run an ordered Lite2 workflow stage (pipeline stages, not a task-type menu): 1) sync steward for thorough pre-branch reconnaissance until the full design, shared contracts, and disjoint files are ready to write; 2) async qa (report only) to author TDD RED tests alongside 3) sync devops executing GREEN; 4) sync devops to integrate once QA reports arrive.",
     parameters: {
       type: "object", additionalProperties: false, required: ["mode", "role", "task", "budget"],
       properties: {
@@ -16,7 +16,7 @@ export const stewardControls = Object.freeze({
     },
   },
   break: {
-    description: "Exit the current scope. Include a short report for QA. To switch from investigation to implementation, break first, then open a DevOps todo.",
+    description: "Exit the current scope. For QA, include a concise report (test paths, command, RED/pass status). From sync investigation, break only once the full design, contracts, and disjoint file map stand complete and ready to write—never push unfinished investigation into DevOps—then dispatch async QA TDD RED todo(s) before opening sync DevOps GREEN.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: { report: { type: "string" } },

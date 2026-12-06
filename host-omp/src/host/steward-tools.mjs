@@ -1,6 +1,7 @@
 const DIRECT_WRITES = new Set(["write", "edit", "apply_patch", "ast_edit", "manage_skill", "memory_edit"]);
 const SOFT_OUTSIDE = new Set(["read", "bash", "grep", "glob", "find", "ast_grep"]);
-const NUDGE = "You are outside a scope. Investigate inside a synchronous todo; enter a synchronous DevOps todo to implement, or dispatch an asynchronous QA todo for tests.";
+const NUDGE =
+  "You are outside a scope: a directory or file peek here is not reconnaissance, and Steward/QA/DevOps are sequential stages rather than a task-type menu. Even for an implementation task, do not jump straight to a monolithic DevOps todo—open a read-only sync Steward todo first and investigate thoroughly until the full design, shared contracts, and disjoint file ownership stand ready to write (never defer real investigation to DevOps), break, then dispatch async QA TDD RED todo(s) before opening sync DevOps GREEN.";
 
 export function stewardToolPolicy(name, args, phase) {
   if (phase !== "dispatch" && phase !== "investigate") return null;

@@ -786,7 +786,7 @@ export class SessionStation {
 		const ledger = this.forkLedgerPort();
 		const result = this.stewardFlight.stop({
 			...rootWork(ledger),
-			goalActive: evidence?.officialGoalActive ?? this.officialGoalActive,
+			goalActive: !this.stewardGoalFinished && (evidence?.officialGoalActive ?? this.officialGoalActive),
 			completeGoal,
 		});
 		if (result.action === "park") this.stewardArmWake(ctx);
@@ -1757,6 +1757,8 @@ export class SessionStation {
 	/** One `goal_updated` report from the host. */
 	onOfficialGoalUpdated(goal, state) {
 		const status = goal?.status ?? state?.goal?.status ?? null;
+		if (status === "complete" || status === "completed" || status === "dropped") this.stewardGoalFinished = true;
+		if (status === "active") this.stewardGoalFinished = false;
 		if (status === "paused" || status === "dropped") this.stewardFlight?.resumeDispatch();
 		const goalId = goal?.id ?? state?.goal?.id ?? null;
 		const decision = decideOfficialGoalChange({

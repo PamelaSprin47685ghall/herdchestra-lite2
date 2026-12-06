@@ -684,7 +684,9 @@ export function observeOfficialGoalForStop(ctx) {
 		const { session, runtime } = sessionRuntimeOf(ctx);
 		const modeGoal = ctx?.sessionModes?.getState?.()?.goal ?? null;
 		const state = runtime?.getState?.() ?? session?.getGoalModeState?.() ?? null;
-		const active = goalStatusOf(modeGoal) === "active" || goalStatusOf(state?.goal) === "active";
+		// Native Goal state is authoritative. The UI mode can still carry the
+		// previous active snapshot during the terminal response turn.
+		const active = (goalStatusOf(state?.goal) ?? goalStatusOf(modeGoal)) === "active";
 		const interactive = hasInteractiveContinuationDriver(ctx, session);
 		const prompt =
 			active && !interactive && typeof runtime?.buildContinuationPrompt === "function"

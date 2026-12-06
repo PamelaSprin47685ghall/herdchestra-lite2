@@ -1,5 +1,5 @@
 import { errorResult, textResult } from "../tools/results.mjs";
-import { stewardBudgetSchema, stewardBudgetTurns, stewardPath, stewardPathPattern } from "./budget.mjs";
+import { stewardBudgetSchema, stewardBudgetTurns, stewardPath } from "./budget.mjs";
 
 export const stewardControls = Object.freeze({
   todo: {
@@ -10,7 +10,7 @@ export const stewardControls = Object.freeze({
         mode: { type: "string", enum: ["async", "sync"] },
         task: { type: "string", minLength: 1 },
         role: { type: "string", enum: ["steward", "qa", "devops"] },
-        path: { type: "string", pattern: stewardPathPattern, maxLength: 240, description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope." },
+        path: { type: "string", description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope." },
         budget: stewardBudgetSchema,
       },
     },
@@ -52,7 +52,7 @@ export async function executeStewardControl(name, args, station, { dispatch, del
       const turns = stewardBudgetTurns(args.budget);
       if (turns === undefined) return errorResult("INVALID_BUDGET", 'Use {kind:"turns",turns:N} or {kind:"unlimited"}.');
       if (args.mode === "sync") {
-        if (!["steward", "devops"].includes(args.role) || args.path !== undefined) {
+        if (!["steward", "devops"].includes(args.role)) {
           return errorResult("INVALID_TODO", "Sync requires steward or devops, without a job path.");
         }
         const phase = args.role === "devops" ? "develop" : "investigate";

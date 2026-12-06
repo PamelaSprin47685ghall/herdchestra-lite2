@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.9]
+
+- Ignore a stray string path on synchronous todo calls without changing the existing tool wording or async QA path validation.
+
 ## [17.0.8]
 
 - Base the runtime on 17.0.3 and add only the verbatim QA phrase `ordering/tie-breaking/stability` from 17.0.7.

@@ -1,6 +1,6 @@
 # Herdchestra Lite2
 
-**版本 15.0.1 · 在 OMP 会话里由一个 Steward 协调工作。**
+**版本 16.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
 
 普通请求保持 OMP 原生行为。只有模型主动成功调用 `todo`，或用户启用原生 `/goal` 时，Lite2 才接管；普通请求不插入调度回执。
 
@@ -16,11 +16,9 @@ DevOps 同步写实现，最后由 DevOps 集成和验收。QA 的路径只是�
 | `todo({mode:"sync",role:"steward",task:"查清公开契约",budget:{kind:"unlimited"}})` | 同一会话只读调研，QA 回执排队 |
 | `todo({mode:"sync",role:"devops",task:"实现并集成",budget:{kind:"turns",turns:20}})` | 同一会话切到 DevOps，可按宿主规则编辑和测试 |
 | `break({report:"完成情况与证据"})` | QA 交卷，或从同步 scope 回到 Steward 调度 |
-| `continue({report: "已知事实与下一步", turns: 7})` | 压缩现有上下文并请求下一轮额度，不结束 scope，也不清累计花费 |
 
 原生工具和 `api.*` 调用的语义相同。`todo` 是派工入口，不是待办清单。
-预算超出仍会执行并记为 `panhandle`；基本做完就直接 `break`，未完才
-`continue`。只有 Steward 能派工。宿主拒绝 Steward 的写入工具；外层
+预算超出仍会执行并记为 `panhandle`，但不能在当前 scope 续额。调查结束或要切换工作时，先 `break` 交接，再由 Steward 开下一张 `todo`。宿主拒绝 Steward 的写入工具；外层
 调用原本允许的 `read`、`grep` 或 `bash` 会照常返回结果并提示回到正确的 scope。
 普通 Bash 仍按宿主审批规则工作，不把这里的调度纪律当文件系统沙箱。
 

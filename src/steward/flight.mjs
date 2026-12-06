@@ -41,7 +41,7 @@ export function stewardFlight() {
     },
 
     stop({ completeGoal = false, goalActive = false, readyCount = 0, runningCount = 0 } = {}) {
-      if (syncPhase(phase)) return { action: "nudge", reason: "Use break or continue inside this scope." };
+      if (syncPhase(phase)) return { action: "nudge", reason: "Use break to exit this scope." };
       if (readyCount) return { action: "drain" };
       if (runningCount) {
         phase = "parked";

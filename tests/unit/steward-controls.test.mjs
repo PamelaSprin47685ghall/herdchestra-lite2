@@ -12,20 +12,10 @@ test("todo sync and break transition the same Steward without invoking a ticket"
   assert.equal((await call("todo", { mode: "sync", role: "steward", task: "inspect", budget: unlimited }, s, {})).details.result.mode, "sync");
   assert.equal(s.status().phase, "investigate");
   assert.equal((await call("todo", { mode: "async", task: "nested" }, s, {})).details.code, "DISPATCH_OUTSIDE_ONLY");
-  assert.equal((await call("break", {}, s, {})).details.result.mode, "dispatch");
+  const done = await call("break", { report: "ready for implementation" }, s, {});
+  assert.equal(done.details.result.mode, "dispatch");
+  assert.equal(done.details.result.report, "ready for implementation");
   assert.equal(s.status().phase, "dispatch");
-});
-
-test("continue forwards requested budget to compaction, not to an advance grant", async () => {
-  const s = own();
-  s.investigate();
-  const compact = ({ report, turns }) => {
-    assert.deepEqual({ report, turns }, { report: "what matters", turns: 23 });
-    throw new Error("could not compact");
-  };
-  assert.equal((await call("continue", { report: "what matters", turns: 23 }, s, { compact })).isError, true);
-  assert.equal(s.status().phase, "investigate");
-  assert.equal((await call("continue", { report: "what matters", turns: 0 }, s, { compact })).details.code, "INVALID_CONTINUE");
 });
 
 test("async todo goes to dispatch and worker break only delivers its report", async () => {
@@ -40,7 +30,7 @@ test("async todo goes to dispatch and worker break only delivers its report", as
   assert.deepEqual(await call("break", { report: "passed" }, child(), tickets), { completed: true });
   assert.deepEqual(calls, [["dispatch", { task: "tests", path: "/feature/test", turns: 19 }], ["deliver", "passed"]]);
   assert.equal(endsScopeTurn("break"), true);
-  assert.equal(endsScopeTurn("continue"), true);
+  assert.equal(endsScopeTurn("continue"), false);
   assert.equal(endsScopeTurn("todo"), false);
   assert.equal(isStewardControl("todo"), true);
   assert.equal(isStewardControl("scope_join"), false);
@@ -57,7 +47,7 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
       return call(name, args, s, {});
     },
   });
-  assert.deepEqual(tools.map(t => t.name), ["js", "todo", "break", "continue"]);
+  assert.deepEqual(tools.map(t => t.name), ["js", "todo", "break"]);
   const todo = tools.find(t => t.name === "todo");
   assert.deepEqual(todo.parameters.required, ["mode", "role", "task", "budget"]);
   assert.deepEqual((await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect", budget: unlimited })).details.result,
@@ -78,4 +68,12 @@ test("plain paths and typed allowances are enforced, while DevOps is synchronous
   assert.deepEqual(seen, [21]);
   assert.equal(s.stop({ completeGoal: true }).action, "nudge");
   assert.equal((await call("break", {}, s, {})).details.result.mode, "dispatch");
+});
+
+test("a stale continue attempt cannot exit or replenish a scope", async () => {
+  const s = own();
+  s.investigate();
+  assert.equal(isStewardControl("continue"), false);
+  assert.equal((await call("continue", { report: "old call", turns: 200 }, s, {})).details.code, "UNKNOWN_CONTROL");
+  assert.equal(s.status().phase, "investigate");
 });

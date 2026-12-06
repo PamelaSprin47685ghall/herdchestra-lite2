@@ -4,6 +4,11 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [16.0.0]
+
+- Retire the Steward scope continuation tool. Use `break` to exit or hand off, then open the next `todo`.
+- Keep scope turn allowances soft without a refill or rewind loop.
+
 ## [15.0.1]
 
 - Let ordinary requests use OMP's native tools and finish normally without a Steward receipt.

@@ -793,7 +793,7 @@ export class SessionStation {
 
 	stewardStop(ctx, evidence, completeGoal = false) {
 		if (this.stewardMode() === "worker") {
-			return { action: "nudge", reason: "Finish with break, or call continue if work remains." };
+			return { action: "nudge", reason: "Use break to exit this scope. Include a short report and any unfinished work." };
 		}
 		const ledger = this.forkLedgerPort();
 		const result = this.stewardFlight.stop({
@@ -1356,7 +1356,6 @@ export class SessionStation {
 
 	commitRootRewind(ctx, plan = null) {
 		const committed = commitRootRewind(this, ctx, plan);
-		if (plan?.id) this.stewardAllowance?.settle(plan.id, committed);
 		// Releasing only the dispatch marker keeps `rewoundThisTurn` for the stop
 		// nudge that follows the turn being replaced.
 		settleRootRewind(this.rewindState(), plan, committed);
@@ -1364,7 +1363,6 @@ export class SessionStation {
 	}
 
 	abortRootRewind(plan = null) {
-		if (plan?.id) this.stewardAllowance?.settle(plan.id, false);
 		return clearPendingRootRewind(this, plan);
 	}
 

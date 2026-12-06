@@ -37,7 +37,7 @@ function context() {
 test("actual host activation for the preview drives one native/JS Steward session", async () => {
   const host = wireFakeHost(), ctx = context();
   const { engine } = await activate(host.pi, {});
-  assert.deepEqual([...host.tools.keys()], ["js", "todo", "break", "continue"]);
+  assert.deepEqual([...host.tools.keys()], ["js", "todo", "break"]);
   assert.equal(host.commands.has("herd-goal"), false);
   const station = engine.station(ctx);
   assert.equal(station.stewardMode(), "native");
@@ -54,7 +54,8 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   assert.equal(station.stewardAllowance.snapshot().remaining, 5);
   station.noteScopeRequest();
   assert.equal(station.stewardAllowance.snapshot().remaining, 4);
-  assert.match(station.onSessionStop(ctx)?.additionalContext ?? "", /break or continue/);
+  assert.match(station.onSessionStop(ctx)?.additionalContext ?? "", /Use break to exit/);
+  assert.ok(!station.projectionFor(ctx).tools.includes("continue"));
   const finish = await invoke("js", "two", { code: "await api.break({})" });
   assert.equal(finish.isError, undefined);
   assert.equal(station.stewardMode(), "dispatch");

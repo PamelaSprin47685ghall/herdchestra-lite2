@@ -21,7 +21,6 @@ const script = goalFixture ? [["goal", { op: "complete" }]] : nativeFixture ? [[
   ["grep", { pattern: "Herdchestra Lite2", path: "README.md" }],
   ["todo", { mode: "sync", role: "steward", task: "Investigate the fake fixture.", budget: { kind: "turns", turns: 12 } }],
   ["write", { path: process.env.LITE2_FIXTURE_WRITE ?? "/tmp/lite2-fixture-should-not-write", content: "must not run" }],
-  ["continue", { report: "Done with the first fixture pass; break next.", turns: 7 }],
   ["break", {}],
   ["todo", { mode: "sync", role: "devops", task: "Write the disposable integration witness.", budget: { kind: "turns", turns: 9 } }],
   ["write", { path: process.env.LITE2_FIXTURE_DEVOPS, content: "devops integration witness" }],
@@ -53,7 +52,7 @@ export default function activate(pi) {
       const latest = texts.slice(-6).join("\n");
       const sideChannel = latest.includes("Ephemeral side-channel turn") ||
         /<title-request>|<composer-prediction>/.test(latest);
-      const isSteward = !sideChannel && tools.includes("todo") && tools.includes("break") && tools.includes("continue");
+      const isSteward = !sideChannel && tools.includes("todo") && tools.includes("break");
       const workerTask = texts.findLast(t => /Produce worker report (ALPHA|BETA)\./.test(t) &&
         (/You are QA/.test(t)));
       const marker = workerTask?.match(/Produce worker report (ALPHA|BETA)\./)?.[1];

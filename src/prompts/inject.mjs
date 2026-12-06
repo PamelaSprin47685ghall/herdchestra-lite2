@@ -93,7 +93,7 @@ function capabilitiesSection(options = {}) {
  */
 function managedBlock(options = {}) {
 	if (options.steward14 === true) return `${systemPromptStart}
-Ordinary requests use native tools and finish with a normal reply. Lite2 is opt-in: only an active native Goal or a successful optional todo dispatch enters the workshop. Break and continue belong only to a scope. If Lite2 engages, follow its current state receipt.
+Ordinary requests use native tools and finish with a normal reply. Lite2 is opt-in: only an active native Goal or a successful optional todo dispatch enters the workshop. Break is the only way to exit a scope; it is not needed to finish an ordinary reply. If Lite2 engages, follow its current state receipt.
 ${systemPromptEnd}`;
 	const capabilities = capabilitiesSection(options);
 	return `${systemPromptStart}\n${[

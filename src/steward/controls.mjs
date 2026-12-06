@@ -16,19 +16,13 @@ export const stewardControls = Object.freeze({
     },
   },
   break: {
-    description: "Finish the current scope normally. Include the concise report for async jobs.",
+    description: "Exit the current scope. Include a short report for QA. To switch from investigation to implementation, break first, then open a DevOps todo.",
     parameters: {
       type: "object", additionalProperties: false,
       properties: { report: { type: "string" } },
     },
   },
-  continue: {
-    description: "Still working: compact the current context and request the next local turn allowance.",
-    parameters: {
-      type: "object", additionalProperties: false, required: ["report", "turns"],
-      properties: { report: { type: "string", minLength: 1 }, turns: { type: "integer", minimum: 1 } },
-    },
-  },
+
 });
 
 export function isStewardControl(name) {
@@ -36,20 +30,20 @@ export function isStewardControl(name) {
 }
 
 export function endsScopeTurn(name) {
-  return name === "break" || name === "continue" || name === "scope_return";
+  return name === "break" || name === "scope_return";
 }
 
 const noScope = () => errorResult("NO_SCOPE", "Enter a scope with todo first.");
 const ticketError = error => errorResult("STEWARD_TICKET_FAILED", String(error?.message ?? error));
 
 /** Same control flow for native tools and api.*. Only tickets await the host. */
-export async function executeStewardControl(name, args, station, { dispatch, deliver, compact }) {
+export async function executeStewardControl(name, args, station, { dispatch, deliver }) {
   try {
     const role = station.role();
     const phase = station.status().phase;
     if (name === "todo") {
       if (role !== "steward" || phase !== "dispatch") {
-        return errorResult("DISPATCH_OUTSIDE_ONLY", "Only the outer Steward may dispatch.");
+        return errorResult("DISPATCH_OUTSIDE_ONLY", "Only the outer Steward may dispatch. Break out of this scope first.");
       }
       const task = typeof args?.task === "string" ? args.task.trim() : "";
       if (!task || !["sync", "async"].includes(args?.mode)) {
@@ -84,17 +78,10 @@ export async function executeStewardControl(name, args, station, { dispatch, del
         return await deliver(report);
       }
       if (!station.breakInvestigation()) return noScope();
-      return textResult("Synchronous work finished. Resume Steward dispatch.", { result: { mode: "dispatch" } });
-    }
-    if (name === "continue") {
       const report = typeof args?.report === "string" ? args.report.trim() : "";
-      const turns = args?.turns;
-      if (!report || !Number.isSafeInteger(turns) || turns <= 0) {
-        return errorResult("INVALID_CONTINUE", "Provide a handoff report and a positive whole number of turns.");
-      }
-      // The host ticket commits the allowance only after compaction lands.
-      // An accepted plan is not a successful compaction.
-      return await compact({ report, turns });
+      return textResult("Scope exited. The outer Steward can now open a new todo.", {
+        result: { mode: "dispatch", next: "Use todo for the next scope.", ...(report ? { report } : {}) },
+      });
     }
     return errorResult("UNKNOWN_CONTROL", "Unknown Steward control.");
   } catch (error) {

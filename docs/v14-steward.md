@@ -1,6 +1,6 @@
-# Lite2 Steward protocol (15.0)
+# Lite2 Steward protocol (16.0)
 
-Default OMP protocol for Lite2 15.0.
+Default OMP protocol for Lite2 16.0.
 
 - The root is a Steward. There are no worker-owned descendants, path addressing,
   upscope/caller separation, inherited worker snapshot refs, peer messages,
@@ -18,15 +18,12 @@ Default OMP protocol for Lite2 15.0.
   turn while idle. Arm park only with a running async job, atomically against
   the ready queue. First result after park wakes once. Suppress further wakes
   until that wake consumes reports. User pause/abort must outrank auto-wake.
-- `break` is normal: deliver the async report exactly once or exit sync mode
-  and continue root dispatch. `continue` means unfinished: compact in place,
-  preserve the same session and mode, request a positive local turn allowance,
-  then reset that allowance only after compaction succeeded. Do not send a
-  ready report or reset lifetime tokens, total spend or provider Goal cap.
-  A `panhandle` call remains soft auto-approved, executed and accounted.
-  Its advice says to `break` if essentially done; otherwise use `continue`.
+- `break` is the only scope exit. It delivers the async report exactly once or
+  returns a synchronous scope to Steward dispatch. Use a new `todo` for the next
+  scope. Overage still runs and is accounted as a `panhandle`; it cannot refill
+  the current scope or reset lifetime usage.
 - Inside a scope a natural stop or Goal completion isn't terminal. Nudge to
-  `break` or `continue`. Outside, native Goal owns completion. If async work
+  `break`. Outside, native Goal owns completion. If async work
   is in flight, a model completion attempt becomes a natural park without
   marking Goal done. New model context sees ready work, not the suppressed
   completion attempt; keep any transcript tool pairs structurally valid.
@@ -47,8 +44,8 @@ Default OMP protocol for Lite2 15.0.
    checklist phases. Native and JS route to the same handlers. Classify control
    behaviour by semantics rather than the old `scope_` string prefix.
 2. Model-free host fixtures: natural stop with work in flight, result before
-   park, result after park, result during sync, break/continue lifecycle,
-   compact-failure allowance, Goal completion while work is running, explicit
+   park, result after park, result during sync, break-only lifecycle,
+   soft scope allowance, Goal completion while work is running, explicit
    stop/pause, hard-denied direct edits and real read/bash results with correction.
    Retain the prior discarded-JS-promise regression.
 3. Full repository checks and actual OMP smoke first. Consider a separate
@@ -61,7 +58,7 @@ Default OMP protocol for Lite2 15.0.
 - Repository unit, property, architecture checks and lint pass.
 - OMP 19.4.5 offline fixtures use a clean profile, an in-process response
   fixture, and no credentials or outbound network. Print mode covers Steward
-  read/grep/Bash, a denied Steward write, compaction, and a real DevOps write.
+  read/grep/Bash, a denied Steward write, a break-only handoff, and a real DevOps write.
   RPC keeps the session alive for two real QA workers and their report wakes.
   The host tests also cover native Goal parking and completion.
 - Provider-specific cache hit rates and a paid benchmark have not been tested.

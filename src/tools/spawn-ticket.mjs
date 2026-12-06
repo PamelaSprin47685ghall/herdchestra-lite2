@@ -257,10 +257,7 @@ export async function spawnChildTicket(spec, ports) {
 			// second pass cannot rewind twice.
 			const pending = childStation?.consumeChildRewind?.() ?? null;
 			if (!pending) return false;
-			if (bracket?.abandonRequested === true) {
-				childStation.stewardAllowance?.settle(pending.id, false);
-				return false;
-			}
+			if (bracket?.abandonRequested === true) return false;
 			const manager = childStation.manager ?? null;
 			if (!hasOrigin || !manager) {
 				throw new Error("child rewind requested without a rewindable branch manager");
@@ -288,7 +285,6 @@ export async function spawnChildTicket(spec, ports) {
 					session.messages.splice(0, session.messages.length, ...rewound.rebuilt);
 				}
 			}
-			childStation.stewardAllowance?.settle(pending.id, rewound?.applied === true || Array.isArray(rewound?.rebuilt));
 			resetReturnNudges(bracket);
 			before = messagesOf(session).length;
 			const reborn = formatRebornPrompt({
@@ -346,7 +342,7 @@ export async function spawnChildTicket(spec, ports) {
 				reason = `the worker in the forked scope stopped with reason "${stop}"`;
 				break;
 			}
-			if ((await nudgeOnce(bracket, spec.flat ? "Finish QA with break, or continue if work remains." : childReturnNudge())) === false) {
+			if ((await nudgeOnce(bracket, spec.flat ? "Use break to exit QA. Report the result and any unfinished work." : childReturnNudge())) === false) {
 				failed = true;
 				reason =
 					spec.flat ? "QA stopped without calling break; no report was published." :

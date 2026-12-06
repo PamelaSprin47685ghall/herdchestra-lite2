@@ -1,10 +1,10 @@
-import { RETURN_OATH_KEY, RETURN_OATH_VALUE, RETURN_OATH_CONTINUE } from "../station/domain/handoff.mjs";
+import { RETURN_OATH_KEY, RETURN_OATH_VALUE } from "../station/domain/handoff.mjs";
 import { executeStewardControl } from "./controls.mjs";
 import { stewardFlight } from "./flight.mjs";
 import { forkTicket, returnTicket } from "../tools/tickets.mjs";
 import { errorResult } from "../tools/results.mjs";
 
-/** Reuse the host's fork and rewind tickets without exposing its old protocol. */
+/** Reuse the host's fork and return tickets without exposing its old protocol. */
 export function stewardControlTicket(station, name, args, { callId, ctx, signal, frameId }) {
   if (name !== "todo" && station.stewardMode?.() === "native") {
     return errorResult("NO_SCOPE", "No Lite2 scope is active. Reply normally; only use todo if you need to opt in.");
@@ -40,14 +40,6 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
     deliver: (report) => returnTicket(station, callId, {
       [RETURN_OATH_KEY]: RETURN_OATH_VALUE, dafny: report || "Work completed without a separate report.",
     }, ctx, signal, {}, frameId),
-    compact: async ({ report, turns }) => {
-      if (!station.stewardAllowance.stage(callId, turns)) {
-        return errorResult("CONTINUE_PENDING", "A context compaction is already pending.");
-      }
-      const result = await returnTicket(station, callId, { [RETURN_OATH_KEY]: RETURN_OATH_CONTINUE, dafny: report }, ctx, signal, {}, frameId);
-      if (result?.isError || result?.details?.stopLoop !== true) station.stewardAllowance.settle(callId, false);
-      return result;
-    },
   }).then(result => {
     if (!worker && name === "todo" && !result?.isError) station.stewardOptedIn = true;
     if (!worker && name === "break" && !result?.isError) {

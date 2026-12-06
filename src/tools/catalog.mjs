@@ -119,8 +119,16 @@ export function createTools({ stationFor, tickets, stewardControl = null }) {
 	const jsTool = {
 		name: JS_TOOL_NAME,
 		label: "JS",
-		description: JS_DESCRIPTION,
-		parameters: jsParameters,
+		description: steward14
+			? "Run short async JavaScript against the current api and state. Pass long tool arguments through inputs rather than embedding them in code. If a scope is open, break is its only exit."
+			: JS_DESCRIPTION,
+		parameters: steward14 ? {
+			...jsParameters,
+			properties: {
+				inputs: { ...jsParameters.properties.inputs, description: "Data for tool calls: pass long text and file contents here." },
+				code: { ...jsParameters.properties.code, description: "Short JavaScript calling the current api. Await each tool call." },
+			},
+		} : jsParameters,
 		loadMode: ESSENTIAL,
 		// `scope_join` parks; a queued user message must be
 		// able to take the turn back exactly as the native join allowed.

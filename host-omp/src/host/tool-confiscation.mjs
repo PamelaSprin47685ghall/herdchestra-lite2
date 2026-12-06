@@ -333,7 +333,9 @@ function wrapDirectTool(tool, getEngine) {
 		if (!allowed) {
 			return errorToolResult(
 				"TOOL_UNAVAILABLE",
-				managerDenialText(name, args, projection) ??
+				(name === "todo" && ["investigate", "develop"].includes(stewardPhase(station, projection))
+					? "A synchronous scope is already open. Use break first, then dispatch the next todo as Steward."
+					: managerDenialText(name, args, projection)) ??
 					`Tool "${name}" is unavailable in this turn because \`api.${name}\` is not bound in the \`js\` runtime (mode: ${projection?.mode ?? "unknown"}).`,
 				{ tool: name, mode: projection?.mode ?? null },
 			);

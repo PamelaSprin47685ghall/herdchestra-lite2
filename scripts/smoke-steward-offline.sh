@@ -51,6 +51,7 @@ root = pathlib.Path(sys.argv[1])
 print_case = sys.argv[3] == "1"
 trace = [json.loads(l) for l in (root / "trace").read_text().splitlines()] if (root / "trace").exists() else []
 steps = [o["step"] for o in trace if o.get("step")]
+assert all("continue" not in o.get("tools", []) for o in trace), "retired tool reached the model"
 print("Fixture:", [o for o in trace if "startupApi" in o], "Steps:", steps)
 terminal = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", (root / "terminal").read_text(errors="replace"))
 if sys.argv[2] == "goal":
@@ -83,7 +84,7 @@ if sys.argv[2] == "async":
                        for o in trace if not o.get("worker") for r in o.get("recent", [])), f"DevOps did not run QA {marker}'s test"
     print("Offline asynchronous Steward smoke passed.")
     raise SystemExit(0)
-expected = ["todo", "break", "bash", "read", "grep", "todo", "write", "continue", "break", "todo", "write", "break"]
+expected = ["todo", "break", "bash", "read", "grep", "todo", "write", "break", "todo", "write", "break"]
 if not print_case:
     expected.append("goal")
 if steps != expected:
@@ -91,8 +92,6 @@ if steps != expected:
     raise SystemExit("fixture did not complete the control and permission calls")
 if (root / "must-not-write").exists():
     raise SystemExit("Steward write reached the filesystem")
-if not any(o.get("step") == "break" and o.get("localTurns") == 7 for o in trace):
-    raise SystemExit("continue did not commit the requested allowance")
 results = [r for o in trace for r in o.get("recent", [])]
 if not any(r.get("name") == "bash" and not r.get("isError") and "fixture allowed bash" in r.get("text", "") and "outside a scope" in r.get("text", "") for r in results):
     print(results[:12])

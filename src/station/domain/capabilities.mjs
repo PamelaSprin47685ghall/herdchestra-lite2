@@ -139,9 +139,9 @@ export function projectCapabilities({
 			name !== "js" && !name.startsWith("scope_") && !["break", "continue"].includes(name))])].sort();
 	} else if (stewardMode !== null && readOnly !== true) {
 		mode = ({ worker: "QA", investigate: "INVESTIGATE", develop: "DEVOPS" })[stewardMode] ?? "STEWARD";
-		const set = new Set(mode === "STEWARD" ? ["todo", "ask", "goal"] : ["break", "continue"]);
+		const set = new Set(mode === "STEWARD" ? ["todo", "ask", "goal"] : ["break"]);
 		for (const name of hostToolNames) {
-			if (EXCLUDED_HOST_TOOLS.has(name) || name.startsWith("scope_") || name === "task") continue;
+			if (EXCLUDED_HOST_TOOLS.has(name) || name.startsWith("scope_") || name === "task" || name === "continue") continue;
 			if (["STEWARD", "INVESTIGATE"].includes(mode) && !["read", "bash", "grep", "glob", "find", "ast_grep", "lsp"].includes(name)) continue;
 			set.add(name);
 		}

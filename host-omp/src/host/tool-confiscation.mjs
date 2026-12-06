@@ -100,6 +100,21 @@ function admissionAllowed(name, args, projection) {
 	return tools !== null && tools.includes(name);
 }
 
+async function nativeGoalCall(station, name, args, execute) {
+	if (name !== "goal" || args?.op !== "create" || typeof station?.beginNativeModelGoal !== "function") {
+		return await execute();
+	}
+	const marker = station.beginNativeModelGoal();
+	let accepted = false;
+	try {
+		const result = await execute();
+		accepted = !result?.isError;
+		return result;
+	} finally {
+		station.endNativeModelGoalAttempt(marker, accepted);
+	}
+}
+
 function stewardPhase(station, projection) {
 	// Only the new loop opts in. A legacy session can finish without adopting
 	// new authority midway through its existing scope hierarchy.
@@ -273,7 +288,7 @@ function wrapDirectTool(tool, getEngine) {
 	if (typeof name !== "string" || name === "" || name === JS_TOOL_NAME) return false;
 	const original = captureOriginal(tool);
 	try {
-		tool.description = wrapperDescription(name);
+		tool.description = getEngine?.()?.steward14 ? original.description : wrapperDescription(name);
 	} catch {
 		// A frozen tool object keeps its description; execution gating still applies if writable.
 	}
@@ -300,6 +315,10 @@ function wrapDirectTool(tool, getEngine) {
 				`Tool "${name}" is unavailable: no station is bound to this context.`,
 				{ tool: name },
 			);
+		}
+		if (station.stewardMode?.() === "native") {
+			// Unmanaged requests keep the native host's tool behavior and approval.
+			return await nativeGoalCall(station, name, args, () => rawExecute.call(this, callId, args, signal, onUpdate, ctx));
 		}
 		if (station.isTurnTerminated?.()) {
 			return errorToolResult(
@@ -539,10 +558,14 @@ export function createToolGateway(getEngine = () => null) {
 		const tool = entry?.tool ?? null;
 		const rawExecute = entry?.original?.execute ?? tool?.execute;
 		if (name === "goal") {
+			const station = engine?.peekStation?.(ctx) ?? null;
+			if (station?.stewardMode?.() === "native" && typeof rawExecute === "function") {
+				return nativeGoalCall(station, name, args, () => rawExecute.call(tool, callId, args, signal, onUpdate, ctx));
+			}
 			return executeWrappedGoalTool(
 				args,
 				ctx,
-				engine?.peekStation?.(ctx) ?? null,
+				station,
 				typeof rawExecute === "function"
 					? { execute: (...rest) => rawExecute.apply(tool, rest) }
 					: null,

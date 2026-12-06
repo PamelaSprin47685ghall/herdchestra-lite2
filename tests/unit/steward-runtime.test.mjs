@@ -40,8 +40,14 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   assert.deepEqual([...host.tools.keys()], ["js", "todo", "break", "continue"]);
   assert.equal(host.commands.has("herd-goal"), false);
   const station = engine.station(ctx);
-  assert.equal(station.stewardMode(), "dispatch");
+  assert.equal(station.stewardMode(), "native");
+  assert.equal(station.prepareRequest(ctx, null, { prefix: [], pending: [] }), null);
+  assert.equal(station.onSessionStop(ctx), undefined);
   const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
+  const invalid = await invoke("todo", "invalid", { mode: "sync", role: "steward", task: "missing budget" });
+  assert.equal(invalid.isError, true);
+  assert.equal(station.stewardMode(), "native");
+  assert.equal((await invoke("break", "not-in-scope", {})).details.code, "NO_SCOPE");
   const call = await invoke("todo", "one", { mode: "sync", role: "steward", task: "inspect", budget: { kind: "turns", turns: 5 } });
   assert.equal(call.details.result.mode, "sync");
   assert.equal(station.stewardMode(), "investigate");
@@ -52,6 +58,8 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   const finish = await invoke("js", "two", { code: "await api.break({})" });
   assert.equal(finish.isError, undefined);
   assert.equal(station.stewardMode(), "dispatch");
+  assert.equal(station.onSessionStop(ctx), undefined);
+  assert.equal(station.stewardMode(), "native");
 });
 
 test("preview Goal waits for a real root ledger completion without completing the host Goal", async () => {
@@ -64,6 +72,8 @@ test("preview Goal waits for a real root ledger completion without completing th
     forkId: "test", scopeId: "test", path: "/reviewer.test", ownerId: "root",
     levelKey: "level", occam: "job", invariant: "contract", budget: {}, depth: 0,
   }).ok, true);
+  station.onOfficialGoalUpdated({ id: "goal", status: "active" }, { enabled: true });
+  assert.equal(station.stewardMode(), "dispatch");
   let completions = 0;
   const native = { execute() { completions++; return { content: [] }; } };
   const stopped = await executeWrappedGoalTool({ op: "complete" }, ctx, station, native);
@@ -104,4 +114,34 @@ test("flat todo sends two independent async jobs to the real fork ticket", async
   }
   assert.equal(launched.length, 11);
   assert.ok(launched.every(job => job.callerId === "root" && job.childDepth === 1));
+});
+
+test("native Goal activation supplies a Steward receipt, then completion returns to native", async () => {
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, {});
+  const station = engine.station(ctx);
+  assert.equal(station.stewardMode(), "native");
+  assert.equal(station.onSessionStop(ctx), undefined);
+  station.onOfficialModeChanged(null, { id: "objective", status: "active" });
+  assert.equal(station.stewardMode(), "dispatch");
+  const receipt = station.prepareRequest(ctx, null, { prefix: [], pending: [] });
+  assert.match(receipt.content[0].text, /No scope is open here/);
+  assert.doesNotMatch(receipt.content[0].text, /canStop|autopilot/);
+  station.onOfficialGoalUpdated({ id: "objective", status: "completed" }, { enabled: false });
+  assert.equal(station.stewardMode(), "native");
+  const native = { role: "user", content: "ls" };
+  assert.deepEqual(station.onContext([receipt, native], ctx).messages, [native]);
+});
+
+test("a model-created native Goal does not opt into Lite2", async () => {
+  const host = wireFakeHost(), ctx = context();
+  const { engine } = await activate(host.pi, {});
+  const station = engine.station(ctx);
+  const marker = station.beginNativeModelGoal();
+  station.onOfficialGoalUpdated({ id: "model-goal", status: "active" }, { enabled: true });
+  station.endNativeModelGoalAttempt(marker, true);
+  assert.equal(station.stewardMode(), "native");
+  assert.equal(station.onSessionStop(ctx, { officialGoalActive: true }), undefined);
+  station.noteUserGoalInput("/goal resume");
+  assert.equal(station.stewardMode(), "dispatch");
 });

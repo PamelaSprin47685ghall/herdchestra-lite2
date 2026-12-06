@@ -4,6 +4,12 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [15.0.1]
+
+- Let ordinary requests use OMP's native tools and finish normally without a Steward receipt.
+- Engage Lite2 only after a successful optional todo or a user-started native Goal.
+- Return to ordinary mode when the scoped work or Goal ends.
+
 ## [15.0.0]
 
 - Make QA a report-only async role with plain job paths; add synchronous, writable DevOps implementation and integration.

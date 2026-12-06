@@ -665,11 +665,16 @@ export async function activatePrintGoalFromPrompt(parsed, ctx, station) {
 		} else await runtime.createGoal({ objective: parsed.text });
 		const state = runtime.getState?.() ?? null;
 		session?.setGoalModeState?.(state);
-		station?.commitGoalSession?.({
-			epoch: station?.nextGoalEpoch?.() ?? null,
-			officialActive: true,
-			goalId: state?.goal?.id ?? null,
-		});
+		if (station?.stewardEnabled) {
+			station.noteUserGoalInput?.("/goal set " + parsed.text);
+			station.onOfficialGoalUpdated?.(state?.goal ?? null, state);
+		} else {
+			station?.commitGoalSession?.({
+				epoch: station?.nextGoalEpoch?.() ?? null,
+				officialActive: true,
+				goalId: state?.goal?.id ?? null,
+			});
+		}
 		session?.sendGoalModeContext?.({ deliverAs: "steer" });
 		return true;
 	} catch (error) {

@@ -7,11 +7,15 @@ let integration = 0;
 const written = new Set();
 const printFixture = process.env.LITE2_FIXTURE_PRINT === "1";
 const asyncFixture = process.env.LITE2_FIXTURE_CASE === "async";
-const script = asyncFixture ? [
+const goalFixture = process.env.LITE2_FIXTURE_CASE === "goal";
+const nativeFixture = process.env.LITE2_FIXTURE_CASE === "native";
+const script = goalFixture ? [["goal", { op: "complete" }]] : nativeFixture ? [["bash", { command: "ls" }]] : asyncFixture ? [
   ["todo", { mode: "async", role: "qa", path: "/parser/alpha", task: "Produce worker report ALPHA.", budget: { kind: "turns", turns: 16 } }],
   ["todo", { mode: "async", role: "qa", path: "/parser/beta", task: "Produce worker report BETA.", budget: { kind: "unlimited" } }],
   ["goal", { op: "complete" }],
 ] : [
+  ["todo", { mode: "sync", role: "steward", task: "Opt in to the Steward test.", budget: { kind: "turns", turns: 12 } }],
+  ["break", {}],
   ["bash", { command: "printf 'fixture allowed bash'" }],
   ["read", { path: "README.md", limit: 6 }],
   ["grep", { pattern: "Herdchestra Lite2", path: "README.md" }],
@@ -24,7 +28,7 @@ const script = asyncFixture ? [
   ["break", {}],
   ["goal", { op: "complete" }],
 ];
-if (printFixture) script.pop(); // The native Goal entry is interactive-only.
+if (printFixture && !nativeFixture && !goalFixture) script.pop(); // The native Goal entry is interactive-only.
 export default function activate(pi) {
   pi.on("session_start", async (_event, ctx) => {
     const model = ctx.modelRegistry.find("steward-fixture", "lite2-offline");
@@ -80,7 +84,9 @@ export default function activate(pi) {
       }
       if (process.env.LITE2_FIXTURE_TRACE) appendFileSync(
         process.env.LITE2_FIXTURE_TRACE,
-        JSON.stringify({ step: next?.[0] ?? null, worker: isWorker ? marker : null, sideChannel, tools, api: model.api,
+        JSON.stringify({ step: next?.[0] ?? null,
+          stewardReceipt: texts.some(t => /mode: (STEWARD|INVESTIGATE|DEVOPS|QA)\b/.test(t)),
+          worker: isWorker ? marker : null, sideChannel, tools, api: model.api,
           localTurns: Number(latest.match(/localTurns:\s*(\d+)/)?.[1] ?? -1),
           seenReports: seen,
           recentFrames: (context?.messages ?? []).slice(-5).map(m => ({

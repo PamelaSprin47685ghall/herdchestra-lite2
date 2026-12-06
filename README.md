@@ -1,6 +1,8 @@
 # Herdchestra Lite2
 
-**版本 15.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
+**版本 15.0.1 · 在 OMP 会话里由一个 Steward 协调工作。**
+
+普通请求保持 OMP 原生行为。只有模型主动成功调用 `todo`，或用户启用原生 `/goal` 时，Lite2 才接管；普通请求不插入调度回执。
 
 Steward 先接收就绪报告，再派工。黄金工作流：Steward 同步调研，QA 异步写测试，
 DevOps 同步写实现，最后由 DevOps 集成和验收。QA 的路径只是工单标签，不编码
@@ -58,6 +60,8 @@ omp plugin link .
 bun test tests
 bun run lint
 # Linux，无外网、无生产凭据、无付费模型调用
+LITE2_FIXTURE_PRINT=1 LITE2_FIXTURE_CASE=native bash scripts/smoke-steward-offline.sh "$(command -v omp)"
+LITE2_FIXTURE_PRINT=1 LITE2_FIXTURE_CASE=goal bash scripts/smoke-steward-offline.sh "$(command -v omp)"
 LITE2_FIXTURE_PRINT=1 bash scripts/smoke-steward-offline.sh "$(command -v omp)"
 LITE2_FIXTURE_PRINT=1 LITE2_FIXTURE_CASE=async bash scripts/smoke-steward-offline.sh "$(command -v omp)"
 # 有交互式终端时可去掉 LITE2_FIXTURE_PRINT=1，额外验收原生 Goal

@@ -6,6 +6,9 @@ import { errorResult } from "../tools/results.mjs";
 
 /** Reuse the host's fork and rewind tickets without exposing its old protocol. */
 export function stewardControlTicket(station, name, args, { callId, ctx, signal, frameId }) {
+  if (name !== "todo" && station.stewardMode?.() === "native") {
+    return errorResult("NO_SCOPE", "No Lite2 scope is active. Reply normally; only use todo if you need to opt in.");
+  }
   const flight = station.stewardFlight ??= stewardFlight();
   const worker = station.forkOwnerId() !== null;
   const facade = {
@@ -46,6 +49,7 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
       return result;
     },
   }).then(result => {
+    if (!worker && name === "todo" && !result?.isError) station.stewardOptedIn = true;
     if (!worker && name === "break" && !result?.isError) {
       const reports = station.stewardDrain();
       if (reports) return {

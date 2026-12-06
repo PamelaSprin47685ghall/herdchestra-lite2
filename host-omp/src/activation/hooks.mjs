@@ -116,7 +116,7 @@ export function wireHooks(pi, engine) {
 				}
 			})();
 			const runtimeState = runtime?.getState?.() ?? null;
-			const status = goalStatusOf(mode) ?? goalStatusOf(runtimeState?.goal ?? null);
+			const status = goalStatusOf(mode) ?? goalStatusOf(runtimeState);
 			if (!status) return;
 			station.syncOfficialGoalState?.(
 				status,
@@ -153,7 +153,7 @@ export function wireHooks(pi, engine) {
   	const boundSessions = new WeakSet();
   	const bindSession = (ctx) => {
   		const station = stationOf(ctx);
-  		if (station.portTable?.herd === "on") {
+		if (station.portTable?.herd === "on" && !station.stewardEnabled) {
   			disableToolCallLoopGuard(ctx);
   		}
   		const session = dispatchSession(ctx);
@@ -174,6 +174,9 @@ export function wireHooks(pi, engine) {
 	// command, so the official grammar stays the only one there is.
 	try {
 		if (!engine.steward14) pi.on("input", (event, ctx) => handleGoalInput(event, ctx, stationOf(ctx), pi));
+		else pi.on("input", (event, ctx) => {
+			if (event?.source !== "extension") stationOf(ctx).noteUserGoalInput?.(event?.text);
+		});
 	} catch (error) {
 		record("hooks", error, { missing: ["input"], optional: true });
 	}

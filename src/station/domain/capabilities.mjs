@@ -133,7 +133,11 @@ export function projectCapabilities({
 				}
 			: null;
 
-	if (stewardMode !== null && readOnly !== true) {
+	if (stewardMode === "native" && readOnly !== true) {
+		mode = "NATIVE";
+		tools = [...new Set(["todo", ...hostToolNames.filter(name =>
+			name !== "js" && !name.startsWith("scope_") && !["break", "continue"].includes(name))])].sort();
+	} else if (stewardMode !== null && readOnly !== true) {
 		mode = ({ worker: "QA", investigate: "INVESTIGATE", develop: "DEVOPS" })[stewardMode] ?? "STEWARD";
 		const set = new Set(mode === "STEWARD" ? ["todo", "ask", "goal"] : ["break", "continue"]);
 		for (const name of hostToolNames) {
@@ -198,13 +202,13 @@ export function projectCapabilities({
 
 	const state = {
 		mode,
-		...(stewardMode !== null ? { stewardMode, ...(mode !== "STEWARD" ? { localTurns: stewardAllowance } : {}),
-			...(mode !== "STEWARD" && stewardPanhandle ? { panhandle: true } : {}) } : {}),
-		...(stewardMode !== null ? { role: mode === "QA" ? "qa" : mode === "DEVOPS" ? "devops" : "steward" }
+		...(stewardMode !== null ? { stewardMode, ...(!["STEWARD", "NATIVE"].includes(mode) ? { localTurns: stewardAllowance } : {}),
+			...(!["STEWARD", "NATIVE"].includes(mode) && stewardPanhandle ? { panhandle: true } : {}) } : {}),
+		...(stewardMode !== null ? (mode === "NATIVE" ? {} : { role: mode === "QA" ? "qa" : mode === "DEVOPS" ? "devops" : "steward" })
 			: typeof role === "string" && role !== "" ? { role } : {}),
 		scope: isChild || readOnly ? selfPath : "/",
 		...(abandonedInfo ? { abandoned: abandonedInfo } : {}),
-		...(stewardMode !== null && isChild ? {} : isChild || readOnly
+		...(stewardMode !== null ? {} : isChild || readOnly
 			? { remaining: remaining && typeof remaining === "object" ? remaining : {} }
 			: { autopilot: autopilot === true, canStop: canStop === true }),
 		unreceived: Number.isInteger(unreceived) ? unreceived : 0,

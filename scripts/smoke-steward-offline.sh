@@ -7,7 +7,11 @@ home=$(mktemp -d)
 trap 'rm -rf -- "$home"' EXIT
 scenario=${LITE2_FIXTURE_CASE:-sync}
 print_case=${LITE2_FIXTURE_PRINT:-0}
+session=(--no-session)
+if [[ "$scenario" == goal ]]; then session=(--session-dir "$home/sessions"); fi
 if [[ "$print_case" == 1 && "$scenario" == async ]]; then
+  startup=(--mode rpc)
+elif [[ "$scenario" == goal ]]; then
   startup=(--mode rpc)
 elif [[ "$print_case" == 1 ]]; then
   startup=(--print "Exercise Steward and DevOps using an offline fixture")
@@ -22,11 +26,18 @@ run_omp() {
 unshare -Urn env -i HOME="$home" PATH="/usr/bin:/bin" TERM=xterm-256color \
   PI_CODING_AGENT_DIR="$home" LITE2_FIXTURE_TRACE="$home/trace" LITE2_FIXTURE_CASE="$scenario" LITE2_FIXTURE_PRINT="$print_case" LITE2_FIXTURE_WRITE="$home/must-not-write" LITE2_FIXTURE_DEVOPS="$home/devops-wrote" LITE2_FIXTURE_ARTIFACT_DIR="$home" \
   timeout --kill-after=2 14 "$@" --offline --provider steward-fixture --model lite2-offline \
-  --no-session --no-extensions --approval-mode yolo --extension "$repo/scripts/steward-fixture-provider.mjs" \
+  "${session[@]}" --no-extensions --approval-mode yolo --extension "$repo/scripts/steward-fixture-provider.mjs" \
   --extension "$repo/host-omp/src/main.mjs" "${startup[@]}" \
   > "$home/terminal" 2>&1
 }
-if [[ "$print_case" == 1 && "$scenario" == async ]]; then
+if [[ "$scenario" == goal ]]; then
+  {
+    printf '%s\n' '{"id":"goal-start","type":"goal","op":"create","objective":"Verify native Goal opt-in with the offline fixture"}'
+    sleep 1
+    printf '%s\n' '{"id":"fixture","type":"prompt","message":"Complete the current offline Goal"}'
+    sleep 4
+  } | run_omp "$@" || true
+elif [[ "$print_case" == 1 && "$scenario" == async ]]; then
   {
     printf '%s\n' '{"id":"fixture","type":"prompt","message":"Exercise two asynchronous QA workers"}'
     sleep 10 # Keep RPC open for detached work and both report wakes.
@@ -42,6 +53,20 @@ trace = [json.loads(l) for l in (root / "trace").read_text().splitlines()] if (r
 steps = [o["step"] for o in trace if o.get("step")]
 print("Fixture:", [o for o in trace if "startupApi" in o], "Steps:", steps)
 terminal = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", (root / "terminal").read_text(errors="replace"))
+if sys.argv[2] == "goal":
+    assert steps == ["goal"], (steps, terminal[-1700:])
+    assert next(r for r in trace if r.get("step") == "goal").get("stewardReceipt"), "user Goal did not opt into Lite2"
+    assert any("Status: complete" in r.get("text", "") for o in trace for r in o.get("recent", [])), [(o.get("step"), o.get("recent")) for o in trace]
+    print("Offline native Goal RPC: host-initiated goal opts in and completes.")
+    raise SystemExit(0)
+if sys.argv[2] == "native":
+    assert steps == ["bash"], steps
+    assert all(not r.get("stewardReceipt") for r in trace), "native ls received a Steward receipt"
+    ls_results = [r for o in trace for r in o.get("recent", []) if r.get("name") == "bash"]
+    assert any(not r.get("isError") and "CHANGELOG.md" in r.get("text", "") for r in ls_results)
+    assert all(not r.get("warned") for r in ls_results)
+    print("Offline native ls: one tool call, one normal reply, no dispatch or break.")
+    raise SystemExit(0)
 if sys.argv[2] == "async":
     workers = sorted({o["worker"] for o in trace if o.get("worker")})
     complete = any("Status: complete" in r.get("text", "") for o in trace for r in o.get("recent", []))
@@ -58,7 +83,7 @@ if sys.argv[2] == "async":
                        for o in trace if not o.get("worker") for r in o.get("recent", [])), f"DevOps did not run QA {marker}'s test"
     print("Offline asynchronous Steward smoke passed.")
     raise SystemExit(0)
-expected = ["bash", "read", "grep", "todo", "write", "continue", "break", "todo", "write", "break"]
+expected = ["todo", "break", "bash", "read", "grep", "todo", "write", "continue", "break", "todo", "write", "break"]
 if not print_case:
     expected.append("goal")
 if steps != expected:
@@ -80,7 +105,7 @@ for name in ("read", "grep"):
 if (root / "devops-wrote").read_text() != "devops integration witness":
     raise SystemExit("DevOps could not write in its synchronous scope")
 root_turns = [o for o in trace if "todo" in o.get("tools", []) and not o.get("sideChannel")]
-if len(root_turns) > 13:
+if len(root_turns) > 15:
     print("Recent frames:", [o.get("recentFrames") for o in root_turns[-2:]])
     print("Recent tool results:", [o.get("recent") for o in root_turns[-2:]])
     raise SystemExit("fixture drove extra model turns after Goal completion")

@@ -28,6 +28,11 @@ export function stewardFlight() {
       return true;
     },
 
+    reset() {
+      phase = "dispatch";
+      wakePending = false;
+    },
+
     resumeDispatch() {
       if (syncPhase(phase)) return false;
       phase = "dispatch";

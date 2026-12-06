@@ -95,7 +95,7 @@ function receiptMatches(station, message, ctx, options = null) {
 }
 
 function prepareRequest(station, ctx, previous, history) {
-	if (!managesRequest(station, ctx)) return null;
+	if (!managesRequest(station, ctx) || (station.stewardEnabled && !station.stewardEngaged())) return null;
 	// Commit every transition before dispatching. `restoreScopedModel` detaches
 	// a ticket, and its synchronous prefix must observe a fully prepared
 	// request, not a half-updated state.
@@ -141,6 +141,9 @@ function onContext(station, messages, ctx) {
 	// undefined outbound request.
 	try {
 		if (!managesRequest(station, ctx)) return { messages: original };
+		if (station.stewardEnabled && !station.stewardEngaged()) {
+			return { messages: station.nativeStewardContext(original) };
+		}
 		return station.transformContext(original, ctx);
 	} catch (error) {
 		station.noteError("context", error);

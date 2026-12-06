@@ -148,6 +148,15 @@ describe("host-omp tool wrapper & fallback surface", () => {
 		).toThrow();
 		expect(f.rawWriteCalls).toBe(0);
 	});
+	test("ordinary mode preserves native tool descriptions and avoids Steward gates", async () => {
+		const f = makeFixture({ tools: [], stewardMode: "native" });
+		f.engine.steward14 = true;
+		confiscateContext(() => f.engine, f.ctx);
+		const result = await f.readTool.execute("native-read", { path: "README.md" }, null, undefined, f.ctx);
+		expect(f.readTool.description).toBe("Original read description");
+		expect(result.content.map(part => part.text)).toEqual(["read:README.md"]);
+		expect((await f.writeTool.execute("native-write", { path: "fixture.txt" }, null, undefined, f.ctx)).isError).toBeUndefined();
+	});
 	test("DevOps native writes and JS writes pass the same gate", async () => {
 		const f = makeFixture({ tools: ["write"], stewardMode: "develop", mode: "DEVOPS", role: "devops" });
 		confiscateContext(() => f.engine, f.ctx);

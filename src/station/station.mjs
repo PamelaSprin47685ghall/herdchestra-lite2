@@ -24,7 +24,8 @@
  * - `pi.sendUserMessage(text, { deliverAs: "steer" })` queues a user prompt.
  */
 
-  import { withoutParkedGoal } from "../steward/transcript.mjs";
+  import { stewardReceiptGuide } from "../steward/guidance.mjs";
+import { withoutParkedGoal } from "../steward/transcript.mjs";
 import { subscribeLedger } from "../scope/ledger-charge.mjs";
 import { formatReports, peekReports, rootWork, takeReports } from "../steward/ledger.mjs";
 import { continueFeedback as stewardFeedback } from "../tools/results.mjs";
@@ -749,8 +750,17 @@ export class SessionStation {
 		}
 	}
 
+	stewardEngaged() {
+		if (!this.stewardEnabled) return false;
+		if (this.forkOwnerId() !== null || this.stewardOptedIn === true ||
+			(this.officialGoalActive && !this.stewardGoalFinished && !this.stewardModelGoal)) return true;
+		const { runningCount, readyCount } = rootWork(this.forkLedgerPort());
+		return runningCount > 0 || readyCount > 0;
+	}
+
 	stewardMode() {
 		if (!this.stewardEnabled) return null;
+		if (!this.stewardEngaged()) return "native";
 		if (this.forkOwnerId() !== null) return "worker";
 		const phase = this.stewardFlight.status().phase;
 		return phase === "parked" ? "dispatch" : phase;
@@ -1297,6 +1307,12 @@ export class SessionStation {
 
 	// -- Context transform (sync) -----------------------------------------------
 
+	nativeStewardContext(messages) {
+		const native = messages.some(m => m?.herdSkill === true)
+			? messages.filter(m => m?.herdSkill !== true) : messages;
+		return withoutParkedGoal(native, this.stewardParkedIds);
+	}
+
 	transformContext(original, ctx) {
 		try {
 			const model = actualModel(ctx, this.host);
@@ -1749,10 +1765,38 @@ export class SessionStation {
 		return true;
 	}
 
+	// Native goal creation is available to the model without opting in to Lite2.
+	beginNativeModelGoal() {
+		this.stewardModelGoal = { id: null };
+		return this.stewardModelGoal;
+	}
+
+	endNativeModelGoalAttempt(marker, accepted) {
+		if (!accepted && !this.officialGoalActive && this.stewardModelGoal === marker) this.stewardModelGoal = null;
+	}
+
+	noteUserGoalInput(text) {
+		// Observe a real slash command without consuming it or replacing its handler.
+		if (typeof text === "string" && /^\/goal\s+(set\s+\S|resume(?:\s|$))/i.test(text.trim())) {
+			this.stewardModelGoal = null;
+		}
+	}
+
 	/** Record the official goal's own status without deciding anything else. */
 	syncOfficialGoalState(status, enabled, goalId = null) {
 		if (status === "paused" || status === "dropped") this.stewardFlight?.resumeDispatch();
 		this.officialGoalActive = isOfficialGoalStatusActive(status, enabled);
+		if (this.officialGoalActive) {
+			this.stewardGoalFinished = false;
+			const modelGoal = this.stewardModelGoal;
+			if (modelGoal && goalId) {
+				if (modelGoal.id && modelGoal.id !== goalId) this.stewardModelGoal = null;
+				else modelGoal.id = goalId;
+			}
+		} else if (["complete", "completed", "dropped"].includes(status)) {
+			this.stewardGoalFinished = true;
+			this.stewardModelGoal = null;
+		}
 		if (typeof goalId === "string" && goalId !== "") {
 			this.lastOfficialGoalId = goalId;
 		}
@@ -1766,6 +1810,7 @@ export class SessionStation {
 		if (status === "active") this.stewardGoalFinished = false;
 		if (status === "paused" || status === "dropped") this.stewardFlight?.resumeDispatch();
 		const goalId = goal?.id ?? state?.goal?.id ?? null;
+		if (this.stewardEnabled) return this.syncOfficialGoalState(status, state?.enabled ?? (status === "active"), goalId);
 		const decision = decideOfficialGoalChange({
 			herdEnabled: this.portTable?.herd === "on",
 			relayGoal: this.state?.relay?.goal === true,
@@ -1787,6 +1832,7 @@ export class SessionStation {
 	onOfficialModeChanged(_previousGoal, nextGoal) {
 		const status = nextGoal?.status ?? nextGoal ?? null;
 		const goalId = nextGoal?.id ?? null;
+		if (this.stewardEnabled) return this.syncOfficialGoalState(status, status === "active", goalId);
 		const decision = decideOfficialGoalChange({
 			herdEnabled: this.portTable?.herd === "on",
 			relayGoal: this.state?.relay?.goal === true,
@@ -1844,6 +1890,7 @@ export class SessionStation {
 	 * guard and the stop nudge cannot disagree about open work.
 	 */
 	checkGoalToolCall(op, ctx = null) {
+		if (this.stewardEnabled && !this.stewardEngaged()) return { allowed: true };
 		if (this.stewardEnabled && op === "complete") {
 			const action = this.stewardStop(ctx, null, true);
 			if (action.action === "park") return { allowed: false, park: true };
@@ -1929,7 +1976,7 @@ export class SessionStation {
 			this.forkOwnerId();
 		return {
 			role: "user",
-			content: [{ type: "text", text }],
+			content: [{ type: "text", text: this.stewardEngaged() ? text + "\n" + stewardReceiptGuide(projection.mode) : text }],
 			attribution: "agent",
 			timestamp: Date.now(),
 			autopilot: this.state?.relay?.goal === true,
@@ -1954,11 +2001,16 @@ export class SessionStation {
 
 	onSessionStop(ctx, evidence = null) {
 		if (this.stewardEnabled) {
+			if (evidence?.officialGoalActive === true && !this.officialGoalActive && !this.stewardGoalFinished) {
+				this.syncOfficialGoalState("active", true);
+			}
+			if (!this.stewardEngaged()) return undefined;
 			if (evidence?.signal?.aborted || ["error", "aborted"].includes(evidence?.reason)) return undefined;
 			if (this.consumeRewoundTurn() || this.state?.relay?.pendingRewind || this.hasPendingChildRewind?.()) return undefined;
 			const result = this.stewardStop(ctx, evidence);
 			if (result.action === "drain") return stewardFeedback(this.stewardDrain());
 			if (result.action === "nudge") return stewardFeedback(result.reason);
+			if (result.action === "stop") this.stewardOptedIn = false;
 			return undefined;
 		}
 		return onSessionStop(this, ctx, evidence);
@@ -1974,7 +2026,8 @@ export class SessionStation {
 	 * anchored at the conversation ledger root regardless of depth.
 	 */
 	onUserAbort(ctx, evidence = null) {
-		this.stewardFlight?.resumeDispatch();
+		this.stewardOptedIn = false;
+		this.stewardFlight?.reset();
 		clearPendingRootRewind(this);
 		return cancelTree(this, "root", evidence?.reason ?? undefined);
 	}

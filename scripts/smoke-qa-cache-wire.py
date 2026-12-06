@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
   call=None
   if child: call=('break',{'report':'offline report done'})
   elif 'todo' in names and 'read' in names:
-   if not action: call=('todo', {'mode':'sync','role':'steward','path':'src/parser.go','task':'Read a real file before dispatch.','budget':{'kind':'unlimited'}})
+   if not action: call=('todo', {'mode':'sync','role':'steward','task':'Read a real file before dispatch.','budget':{'kind':'unlimited'}})
    elif 'Entered sync Steward investigation' in action: call=('read',{'path':'README.md'})
    elif 'Herdchestra Lite2' in action: call=('break',{})
    elif 'Scope exited' in action: call=('todo',{'mode':'async','role':'qa','path':'/qa-cache','task':'QA-WITNESS-FORK','budget':{'kind':'unlimited'}})

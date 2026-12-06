@@ -103,6 +103,8 @@ export function projectCapabilities({
 	isChild = false,
 	stewardMode = null,
 	stewardAllowance = null,
+	stewardRunning = 0,
+	stewardPanhandle = false,
 	readOnly = false,
 	role = null,
   	autopilot = false,
@@ -132,14 +134,12 @@ export function projectCapabilities({
 			: null;
 
 	if (stewardMode !== null && readOnly !== true) {
-		mode = stewardMode === "worker" ? "SUBSCOPE" : stewardMode === "investigate" ? "INVESTIGATE" : "STEWARD";
+		mode = ({ worker: "QA", investigate: "INVESTIGATE", develop: "DEVOPS" })[stewardMode] ?? "STEWARD";
 		const set = new Set(mode === "STEWARD" ? ["todo", "ask", "goal"] : ["break", "continue"]);
-		if (mode !== "STEWARD") {
-			for (const name of hostToolNames) {
-				if (EXCLUDED_HOST_TOOLS.has(name) || name.startsWith("scope_") || name === "task") continue;
-				if (mode === "INVESTIGATE" && !["read", "bash", "grep", "glob", "find", "ast_grep", "lsp"].includes(name)) continue;
-				set.add(name);
-			}
+		for (const name of hostToolNames) {
+			if (EXCLUDED_HOST_TOOLS.has(name) || name.startsWith("scope_") || name === "task") continue;
+			if (["STEWARD", "INVESTIGATE"].includes(mode) && !["read", "bash", "grep", "glob", "find", "ast_grep", "lsp"].includes(name)) continue;
+			set.add(name);
 		}
 		tools = [...set].sort();
 	} else if (readOnly === true) {
@@ -187,18 +187,24 @@ export function projectCapabilities({
 
 	const hasDelta =
 		scopesDelta && typeof scopesDelta === "object" && Object.keys(scopesDelta).length > 0;
-	const summary =
-		hasDelta && role === ROLE_MANAGER && featureScope === "hard"
+	const idle = Math.max(0, 10 - stewardRunning);
+	const summary = stewardMode !== null
+		? mode === "STEWARD" && idle > 0
+			? idle + " of 10 suggested async slots are idle (not a cap). Paid-for hands sit idle while you work alone; parallel capacity burns, and nobody will assign them work for you. You are the bottleneck; every hour you serialize is a choice. Give them the next slices now, before your successor inherits a roster of spectators."
+			: null
+		: hasDelta && role === ROLE_MANAGER && featureScope === "hard"
 			? idleHandsSummary(runningByRole)
 			: null;
 
 	const state = {
 		mode,
-		...(stewardMode !== null ? { stewardMode, localTurns: stewardAllowance } : {}),
-		...(typeof role === "string" && role !== "" ? { role } : {}),
+		...(stewardMode !== null ? { stewardMode, ...(mode !== "STEWARD" ? { localTurns: stewardAllowance } : {}),
+			...(mode !== "STEWARD" && stewardPanhandle ? { panhandle: true } : {}) } : {}),
+		...(stewardMode !== null ? { role: mode === "QA" ? "qa" : mode === "DEVOPS" ? "devops" : "steward" }
+			: typeof role === "string" && role !== "" ? { role } : {}),
 		scope: isChild || readOnly ? selfPath : "/",
 		...(abandonedInfo ? { abandoned: abandonedInfo } : {}),
-		...(isChild || readOnly
+		...(stewardMode !== null && isChild ? {} : isChild || readOnly
 			? { remaining: remaining && typeof remaining === "object" ? remaining : {} }
 			: { autopilot: autopilot === true, canStop: canStop === true }),
 		unreceived: Number.isInteger(unreceived) ? unreceived : 0,

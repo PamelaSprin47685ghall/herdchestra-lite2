@@ -309,10 +309,7 @@ export async function jsTicket(
 		return errorResult("JS_BEGIN_INTERNAL_ERROR", String(error?.message ?? error));
 	}
 
-	const advertised = Array.isArray(projection?.tools) ? projection.tools : [];
-	const toolNames = projection?.state?.stewardMode === "dispatch"
-		? [...new Set([...advertised, "read", "bash"])]
-		: advertised;
+	const toolNames = Array.isArray(projection?.tools) ? projection.tools : [];
 	let currentState = projection?.state ?? {};
 
 	const refreshState = () => {

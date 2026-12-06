@@ -23,6 +23,7 @@ import {
 	runningReviewer,
 } from "../../scope/roles.mjs";
 import { resolveModelSelector } from "../../scope/model-selector.mjs";
+import { stewardPath } from "../../steward/budget.mjs";
 import { modelKey } from "../models.mjs";
 import { trimText } from "../messages.mjs";
 
@@ -175,14 +176,23 @@ export function validateFork(args) {
  * the batch: a half-open batch would leave the model unsure which brackets it
  * owns.
  */
-export function validateForkBatch(args) {
+export function validateForkBatch(args, { flat = false } = {}) {
 	const batch = Array.isArray(args) ? args : coerceComplex(args?.forks);
 	if (!Array.isArray(batch) || batch.length === 0) {
 		return { ok: false, code: "INVALID_FORKS", index: -1 };
 	}
 	const items = [];
 	for (let index = 0; index < batch.length; index += 1) {
-		const item = validateFork(batch[index]);
+		const raw = batch[index];
+		const item = flat && raw && (!stewardPath(raw.path)
+			|| !(raw.stewardTurns === null || Number.isSafeInteger(raw.stewardTurns) && raw.stewardTurns > 0))
+			? { ok: false, code: !stewardPath(raw.path) ? "INVALID_PATH" : "INVALID_BUDGET" }
+			: validateFork(raw);
+		if (flat && item.ok) {
+			item.stewardTurns = raw.stewardTurns;
+			item.budget = {};
+			delete item.n;
+		}
 		if (!item.ok) return { ok: false, code: item.code, index };
 		items.push(item);
 	}
@@ -239,7 +249,9 @@ export function decideRegister({
 	for (let index = 0; index < items.length; index += 1) {
 		let item = items[index];
 		const rawPath = item?.path;
-		const resolved = resolveForkPath(caller, rawPath);
+		const resolved = flat && caller === "/" && stewardPath(rawPath)
+			? { ok: true, path: rawPath, upscopePath: "/", name: rawPath.split("/").at(-1) }
+			: flat ? { ok: false } : resolveForkPath(caller, rawPath);
 		if (!resolved.ok) {
 			return { ok: false, code: "INVALID_PATH", index, path: rawPath };
 		}
@@ -270,11 +282,11 @@ export function decideRegister({
 		// budget rules are strict in the model-facing copy only: targets pass
 		// through as declared, and budget keys the role cannot hold are stripped
 		// instead of rejecting the batch.
-		const role = roleOfSegment(resolved.name);
+		const role = flat ? "qa" : roleOfSegment(resolved.name);
 		if (!role) {
 			return { ok: false, code: "INVALID_PATH", index, path: resolved.path };
 		}
-		if (!canActOn(callerRole, role)) {
+		if (!flat && !canActOn(callerRole, role)) {
 			return {
 				ok: false,
 				code: "ROLE_ESCALATION",
@@ -297,7 +309,7 @@ export function decideRegister({
 				};
 			}
 		}
-		item = { ...item, budget: filterRoleBudget(role, item.budget) };
+		if (!flat) item = { ...item, budget: filterRoleBudget(role, item.budget) };
 
 		let upscopeId = null;
 		let upscopePath = "/";

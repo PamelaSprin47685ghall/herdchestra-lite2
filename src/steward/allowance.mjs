@@ -6,6 +6,11 @@ export function scopeAllowance(initial = null) {
   let overs = 0;
   return Object.freeze({
     snapshot: () => ({ remaining, panhandled: overs }),
+    reset(turns) {
+      remaining = turns;
+      next = null;
+      overs = 0;
+    },
     stage(id, turns) {
       if (next !== null || !id || !Number.isSafeInteger(turns) || turns <= 0) return false;
       next = { id, turns };

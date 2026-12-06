@@ -8,30 +8,31 @@ import { errorResult } from "../tools/results.mjs";
 export function stewardControlTicket(station, name, args, { callId, ctx, signal, frameId }) {
   const flight = station.stewardFlight ??= stewardFlight();
   const worker = station.forkOwnerId() !== null;
-  const facade = { ...flight, role: () => (worker ? "worker" : "steward") };
+  const facade = {
+    ...flight, role: () => (worker ? "worker" : "steward"),
+    setAllowance(turns) {
+      station.stewardAllowance.reset(turns);
+      station.stewardPanhandle = false;
+    },
+  };
   if (!worker && name === "todo") {
     const reports = station.stewardDrain();
     if (reports) return { content: [{ type: "text", text: reports }], details: { result: { ready: true, reports } } };
   }
   return executeStewardControl(name, args, facade, {
-    dispatch: async ({ task, name: label, targets }) => {
-      const ledger = station.forkLedgerPort();
-      if (!ledger) return errorResult("FORK_LEDGER_UNAVAILABLE", "Cannot start a worker without a ledger.");
-      const base = (typeof label === "string" ? label : "job").replace(/[^a-zA-Z0-9]/g, "").slice(0, 27);
-      const path = `/reviewer.job${base}-${ledger.seq + 1}`;
+    dispatch: async ({ task, path, turns }) => {
       const reply = await forkTicket(station, callId, { forks: [{
         path, occam: task, invariant: "Return concise evidence; do not delegate.",
-        profession: "You are a worker. Finish the assigned task and report the result.",
-        targets, n: 8,
-        budget: { read: 8, write: 8, edit: 8, bash: 8 },
+        stewardTurns: turns,
       }] }, ctx, {}, frameId);
-      // Avoid copying internal path information to the next dispatch.
+      // Return the public job label, not internal ledger ids or legacy receipts.
       const result = reply?.details?.result;
       if (!result || !Array.isArray(result.started)) return reply;
       if (result.started.length === 0) {
         return errorResult("DISPATCH_FAILED", result.failed?.[0]?.error ?? "No worker started.");
       }
-      return { ...reply, details: { ...reply.details, result: { started: true } } };
+      return { content: [{ type: "text", text: "QA started asynchronously: " + path }],
+        details: { result: { started: true, path } } };
     },
     deliver: (report) => returnTicket(station, callId, {
       [RETURN_OATH_KEY]: RETURN_OATH_VALUE, dafny: report || "Work completed without a separate report.",

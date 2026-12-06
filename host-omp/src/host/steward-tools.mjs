@@ -1,6 +1,6 @@
 const DIRECT_WRITES = new Set(["write", "edit", "apply_patch", "ast_edit", "manage_skill", "memory_edit"]);
-const SOFT_OUTSIDE = new Set(["read", "bash"]);
-const NUDGE = "You are outside a scope. Investigate inside a synchronous todo; delegate edits with an asynchronous todo.";
+const SOFT_OUTSIDE = new Set(["read", "bash", "grep", "glob", "find", "ast_grep"]);
+const NUDGE = "You are outside a scope. Investigate inside a synchronous todo; enter a synchronous DevOps todo to implement, or dispatch an asynchronous QA todo for tests.";
 
 export function stewardToolPolicy(name, args, phase) {
   if (phase !== "dispatch" && phase !== "investigate") return null;
@@ -12,7 +12,7 @@ export function stewardToolPolicy(name, args, phase) {
       (action === "code_actions" && apply === true) ||
       action === "request"
     ) return { denied: true };
-    return null;
+    return { denied: false };
   }
   if (SOFT_OUTSIDE.has(name)) return { denied: false, warning: phase === "dispatch" ? NUDGE : null };
   return null;

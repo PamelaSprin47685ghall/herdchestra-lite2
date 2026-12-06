@@ -11,15 +11,15 @@ test("Steward write tools and LSP mutators stay hard-denied in both modes", () =
       assert.equal(stewardToolPolicy("lsp", { action }, phase).denied, true);
     }
     assert.equal(stewardToolPolicy("lsp", { action: "code_actions", apply: true }, phase).denied, true);
-    assert.equal(stewardToolPolicy("lsp", { action: "rename", apply: false }, phase), null);
-    assert.equal(stewardToolPolicy("lsp", { action: "definition" }, phase), null);
+    assert.equal(stewardToolPolicy("lsp", { action: "rename", apply: false }, phase).denied, false);
+    assert.equal(stewardToolPolicy("lsp", { action: "definition" }, phase).denied, false);
   }
   assert.equal(stewardToolPolicy("write", {}, "worker"), null);
 });
 
 test("out-of-scope read or bash preserves the real result and adds a correction", () => {
   const result = { content: [{ type: "text", text: "real error" }], isError: true, details: { exitCode: 2 } };
-  for (const name of ["read", "bash"]) {
+  for (const name of ["read", "bash", "grep"]) {
     const policy = stewardToolPolicy(name, {}, "dispatch");
     assert.equal(policy.denied, false);
     const warned = withStewardWarning(result, policy);

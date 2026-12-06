@@ -1,24 +1,25 @@
 # Herdchestra Lite2
 
-**版本 14.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
+**版本 15.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
 
-Steward 先接收就绪报告，再派工。它不开孙级 scope，也不用管路径或
-显式等待某个 Worker。适合并行的工作就并行；没活可派、还有异步单在跑，
-就停下来等下一张回执，不消耗模型回合轮询。
+Steward 先接收就绪报告，再派工。黄金工作流：Steward 同步调研，QA 异步写测试，
+DevOps 同步写实现，最后由 DevOps 集成和验收。QA 的路径只是工单标签，不编码
+角色或父子权限。10 个异步位是建议，不是上限；没活可派时等回执，不轮询。
 
 ## 两种 scope，一个派工工具
 
 | 调用 | 行为 |
 |---|---|
-| `todo({mode: "async", task: "写边界测试"})` | 从当前上下文派一个直属 Worker；交回报告，不并入整个会话 |
-| `todo({mode: "sync", task: "查清公开契约"})` | 同一个 Steward 会话进入调查模式；异步结果排队，不插播 |
-| `break({report: "完成情况与证据"})` | Worker 交卷；同步调查则回到外层调度 |
+| `todo({mode:"async",role:"qa",path:"/parser/tests",task:"写边界测试",budget:{kind:"turns",turns:12}})` | QA 继承当前上下文，只交回报告，不合并会话 |
+| `todo({mode:"sync",role:"steward",task:"查清公开契约",budget:{kind:"unlimited"}})` | 同一会话只读调研，QA 回执排队 |
+| `todo({mode:"sync",role:"devops",task:"实现并集成",budget:{kind:"turns",turns:20}})` | 同一会话切到 DevOps，可按宿主规则编辑和测试 |
+| `break({report:"完成情况与证据"})` | QA 交卷，或从同步 scope 回到 Steward 调度 |
 | `continue({report: "已知事实与下一步", turns: 7})` | 压缩现有上下文并请求下一轮额度，不结束 scope，也不清累计花费 |
 
 原生工具和 `api.*` 调用的语义相同。`todo` 是派工入口，不是待办清单。
 预算超出仍会执行并记为 `panhandle`；基本做完就直接 `break`，未完才
 `continue`。只有 Steward 能派工。宿主拒绝 Steward 的写入工具；外层
-调用原本允许的 `read` 或 `bash` 会照常返回结果并提示回到正确的 scope。
+调用原本允许的 `read`、`grep` 或 `bash` 会照常返回结果并提示回到正确的 scope。
 普通 Bash 仍按宿主审批规则工作，不把这里的调度纪律当文件系统沙箱。
 
 ## 启动
@@ -56,12 +57,13 @@ omp plugin link .
 ```bash
 bun test tests
 bun run lint
-# Linux PTY，无外网、无生产凭据、无付费模型调用
-bash scripts/smoke-steward-offline.sh "$(command -v omp)"
-LITE2_FIXTURE_CASE=async bash scripts/smoke-steward-offline.sh "$(command -v omp)"
+# Linux，无外网、无生产凭据、无付费模型调用
+LITE2_FIXTURE_PRINT=1 bash scripts/smoke-steward-offline.sh "$(command -v omp)"
+LITE2_FIXTURE_PRINT=1 LITE2_FIXTURE_CASE=async bash scripts/smoke-steward-offline.sh "$(command -v omp)"
+# 有交互式终端时可去掉 LITE2_FIXTURE_PRINT=1，额外验收原生 Goal
 ```
 
-详见 [14.0 协议](docs/v14-steward.md) 和 [变更记录](CHANGELOG.md)。
+详见 [Steward 协议](docs/v14-steward.md) 和 [变更记录](CHANGELOG.md)。
 宿主接线见 [host-omp/README.md](host-omp/README.md)，Web 桥接见
 [host-omp-ui/web/README.md](host-omp-ui/web/README.md)。
 

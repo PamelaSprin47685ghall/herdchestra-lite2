@@ -204,7 +204,7 @@ export class SessionStation {
 		this.stewardEnabled = stationRegistry?.steward14 === true;
 		if (this.stewardEnabled) {
 			this.stewardFlight = stewardFlight();
-			this.stewardAllowance = scopeAllowance(8);
+			this.stewardAllowance = scopeAllowance();
 			this.stewardParkedIds = new Set();
 		}
 		this.host = shapeHost(mergeHost(stationRegistry?.host?.(), host));
@@ -432,7 +432,7 @@ export class SessionStation {
 
 	noteScopeRequest() {
 		const mode = this.stewardMode();
-		if (mode === "investigate" || mode === "worker") {
+		if (mode === "investigate" || mode === "develop" || mode === "worker") {
 			const charged = this.stewardAllowance.charge(1);
 			this.stewardPanhandle = charged.panhandle === true;
 		}
@@ -461,6 +461,7 @@ export class SessionStation {
 		this.forkWaitPort = () => ({ registry: fork.registry, ledger: fork.ledger });
 		this.setChildOutcome = fork.setChildOutcome;
 		if (!wasChild && this.forkOwnerId() !== null) {
+			this.stewardAllowance?.reset(this.branchRecord()?.stewardTurns ?? null);
 			this.syncChildUsageBaseline();
 		}
 		return { registry: fork.registry, ledger: fork.ledger, identity: fork.identity };
@@ -536,6 +537,7 @@ export class SessionStation {
 		this.forkWaitPort = () => ({ registry: nextFork.registry, ledger: nextFork.ledger });
 		this.setChildOutcome = nextFork.setChildOutcome;
 		if (!wasChild && nextFork.ownerId !== null) {
+			this.stewardAllowance?.reset(this.branchRecord()?.stewardTurns ?? null);
 			this.syncChildUsageBaseline();
 		}
 		return {
@@ -996,6 +998,8 @@ export class SessionStation {
 					: (record?.role ?? roleOfPath(selfPath)),
 			scopesDelta,
 			runningByRole,
+			stewardRunning: this.stewardEnabled ? rootWork(ledger).runningCount : 0,
+			stewardPanhandle: this.stewardPanhandle === true,
 			_currentDir: currentDir,
 			_dirSeq: dirSeq,
 			hostToolNames,
@@ -1164,6 +1168,7 @@ export class SessionStation {
 	 * failure.
 	 */
 	finishJsCall(toolCallId, calls, ctx) {
+		if (this.stewardEnabled) return; // Provider requests meter flat scopes; no legacy per-tool budget.
 		try {
 			const ledger =
 				this.forkLedgerPort();

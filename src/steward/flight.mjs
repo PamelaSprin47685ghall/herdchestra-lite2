@@ -1,6 +1,8 @@
 // The Steward's outer loop and synchronous investigation share one session.
 // The bracket ledger alone owns running and ready work. This state only owns
 // the Steward's phase and the one outstanding wake right.
+const syncPhase = phase => phase === "investigate" || phase === "develop";
+
 export function stewardFlight() {
   let phase = "dispatch";
   let wakePending = false;
@@ -8,14 +10,14 @@ export function stewardFlight() {
   return Object.freeze({
     status: () => ({ phase, wakePending }),
 
-    investigate() {
-      if (phase !== "dispatch") return false;
-      phase = "investigate";
+    investigate(next = "investigate") {
+      if (phase !== "dispatch" || !syncPhase(next)) return false;
+      phase = next;
       return true;
     },
 
     breakInvestigation() {
-      if (phase !== "investigate") return false;
+      if (!syncPhase(phase)) return false;
       phase = "dispatch";
       return true;
     },
@@ -27,14 +29,14 @@ export function stewardFlight() {
     },
 
     resumeDispatch() {
-      if (phase === "investigate") return false;
+      if (syncPhase(phase)) return false;
       phase = "dispatch";
       wakePending = false;
       return true;
     },
 
     stop({ completeGoal = false, goalActive = false, readyCount = 0, runningCount = 0 } = {}) {
-      if (phase === "investigate") return { action: "nudge", reason: "Use break or continue inside this scope." };
+      if (syncPhase(phase)) return { action: "nudge", reason: "Use break or continue inside this scope." };
       if (readyCount) return { action: "drain" };
       if (runningCount) {
         phase = "parked";

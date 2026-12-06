@@ -331,7 +331,9 @@ function wrapDirectTool(tool, getEngine) {
 			);
 		}
 		const result = await runUnderlying(name, this, rawExecute, callId, args, signal, onUpdate, ctx);
-		return withStewardWarning(result, policy);
+		const advice = station.stewardAdvice?.();
+		const warning = [policy?.warning, advice].filter(Boolean).join("\n");
+		return withStewardWarning(result, warning ? { warning } : null);
 	};
 
 	WRAPPED_EXECUTES.add(wrapped);

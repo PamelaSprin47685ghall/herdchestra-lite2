@@ -231,7 +231,7 @@ export function registerFork(ledger, spec) {
     forkId: s.forkId,
     scopeId,
     // The name encodes the role; a bare legacy id has none.
-    ...(role ? { role } : {}),
+    ...(Object.hasOwn(s, "stewardTurns") ? { role: "qa", stewardTurns: s.stewardTurns } : role ? { role } : {}),
     path,
     upscopeId,
     upscopePath,

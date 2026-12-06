@@ -346,10 +346,11 @@ export async function spawnChildTicket(spec, ports) {
 				reason = `the worker in the forked scope stopped with reason "${stop}"`;
 				break;
 			}
-			if ((await nudgeOnce(bracket, childReturnNudge())) === false) {
+			if ((await nudgeOnce(bracket, spec.flat ? "Finish QA with break, or continue if work remains." : childReturnNudge())) === false) {
 				failed = true;
 				reason =
-					"the worker in the forked scope stopped without calling scope_return; its record stays unpublished";
+					spec.flat ? "QA stopped without calling break; no report was published." :
+						"the worker in the forked scope stopped without calling scope_return; its record stays unpublished";
 				unpublished = true;
 				break;
 			}

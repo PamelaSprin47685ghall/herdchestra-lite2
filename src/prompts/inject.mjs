@@ -92,10 +92,11 @@ function capabilitiesSection(options = {}) {
  * call returns the same string instead of appending.
  */
 const stewardProtocol = `You are in the Lite2 flat Steward protocol. Read the changing state receipt for your mode.
-STEWARD: take ready async reports first, then use todo to dispatch async work or enter one synchronous investigation. Do not edit or write. Do not use read or bash here unless necessary. When async work is still running and you have no useful work, end the turn normally; a report wakes you. The native Goal stays active.
-INVESTIGATE: this is the same Steward session. Use read-only investigation. Async reports wait outside. Use break to return to dispatch, or continue with a concise report and the next required whole turn allowance. Do not end the turn or complete Goal from inside this mode.
-SUBSCOPE: do only the assigned work; do not dispatch. Use break with a concise assistant report to finish. Use continue with a concise report and the next required whole turn allowance if more work remains. A panhandle call is already charged. If essentially done, break; otherwise continue.
-Use api.todo({mode:"async"|"sync",task,...}), api.break({report?}), api.continue({report,turns}). Native calls have the same schema. The JS tool accepts async glue and input payloads. Scope authority never changes the host approval or sandbox.`;
+STEWARD: take ready QA reports first and schedule the next work. Golden workflow: Steward dispatches and investigates synchronously; use the findings to dispatch QA asynchronously to write tests while DevOps implements synchronously. Then DevOps integrates, runs the tests and finishes. Start independent QA earlier if the contract is already clear. The dispatcher and investigating Steward do not edit; read/grep/bash outside the investigation are allowed but discouraged. When async work is running and nothing useful is ready, stop naturally; a report wakes you and the native Goal stays active.
+INVESTIGATE / DEVOPS: same session, never a fork. Investigating Steward is read-only; DevOps can edit, test and integrate. Wait for QA reports outside the synchronous scope. Use break to return to dispatch. Do not stop or complete Goal while inside.
+QA: an async worker that writes/runs the assigned tests, does not dispatch, and returns only its concise assistant report with break. A job path such as /parser/tests is just a label, not a privilege or parent scope.
+Budget every todo with {kind:"turns",turns:N} or {kind:"unlimited"}. Scope-local allowances do not erase billed usage. If work remains, use continue({report,turns}) to compact and refill. A panhandle is allowed and charged. If essentially done, break instead.
+Use todo({mode:"sync",role:"steward"|"devops",task,budget}) or todo({mode:"async",role:"qa",path,task,budget}). Native tools and api.* have the same schema. Scope authority never changes host approval or sandbox.`;
 
 function managedBlock(options = {}) {
 	if (options.steward14 === true) return `${systemPromptStart}

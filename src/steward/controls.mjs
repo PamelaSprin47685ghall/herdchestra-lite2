@@ -1,15 +1,17 @@
 import { errorResult, textResult } from "../tools/results.mjs";
+import { stewardBudgetSchema, stewardBudgetTurns, stewardPath, stewardPathPattern } from "./budget.mjs";
 
 export const stewardControls = Object.freeze({
   todo: {
-    description: "Dispatch work. Async starts a worker; sync enters investigation in this same Steward session.",
+    description: "Dispatch QA asynchronously (report only), or switch this session to synchronous Steward investigation or DevOps implementation/integration.",
     parameters: {
-      type: "object", additionalProperties: false, required: ["mode", "task"],
+      type: "object", additionalProperties: false, required: ["mode", "role", "task", "budget"],
       properties: {
         mode: { type: "string", enum: ["async", "sync"] },
         task: { type: "string", minLength: 1 },
-        name: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$" },
-        targets: { type: "array", items: { type: "string" } },
+        role: { type: "string", enum: ["steward", "qa", "devops"] },
+        path: { type: "string", pattern: stewardPathPattern, maxLength: 240, description: "Required for async QA; plain job label such as /parser/tests, not a privilege or parent scope." },
+        budget: stewardBudgetSchema,
       },
     },
   },
@@ -53,25 +55,36 @@ export async function executeStewardControl(name, args, station, { dispatch, del
       if (!task || !["sync", "async"].includes(args?.mode)) {
         return errorResult("INVALID_TODO", "Provide a task and choose async or sync.");
       }
+      const turns = stewardBudgetTurns(args.budget);
+      if (turns === undefined) return errorResult("INVALID_BUDGET", 'Use {kind:"turns",turns:N} or {kind:"unlimited"}.');
       if (args.mode === "sync") {
-        if (!station.investigate()) return errorResult("SCOPE_BUSY", "Cannot start another scope.");
-        return textResult("Investigate in this session. Async reports wait until break.", {
-          result: { mode: "sync", task },
+        if (!["steward", "devops"].includes(args.role) || args.path !== undefined) {
+          return errorResult("INVALID_TODO", "Sync requires steward or devops, without a job path.");
+        }
+        const phase = args.role === "devops" ? "develop" : "investigate";
+        if (!station.investigate(phase)) return errorResult("SCOPE_BUSY", "Cannot start another scope.");
+        station.setAllowance?.(turns);
+        const verb = phase === "develop" ? "Implement or integrate with host-approved edit tools" : "Investigate read-only";
+        return textResult(verb + " in this same session. Async reports wait until break.", {
+          result: { mode: "sync", role: args.role, task },
         });
+      }
+      if (args.role !== "qa" || !stewardPath(args.path)) {
+        return errorResult("INVALID_TODO", "Async requires QA and a plain absolute job path such as /parser/tests.");
       }
       // The ticket must register before launching. The registration owns the
       // park race; there is no await between allocating the slot and launch.
-      return await dispatch({ ...args, task });
+      return await dispatch({ task, path: args.path, turns });
     }
 
-    if (role === "steward" && phase !== "investigate") return noScope();
+    if (role === "steward" && !["investigate", "develop"].includes(phase)) return noScope();
     if (name === "break") {
       if (role === "worker") {
         const report = typeof args?.report === "string" ? args.report.trim() : "";
         return await deliver(report);
       }
       if (!station.breakInvestigation()) return noScope();
-      return textResult("Investigation finished. Resume dispatch.", { result: { mode: "dispatch" } });
+      return textResult("Synchronous work finished. Resume Steward dispatch.", { result: { mode: "dispatch" } });
     }
     if (name === "continue") {
       const report = typeof args?.report === "string" ? args.report.trim() : "";

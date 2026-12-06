@@ -42,9 +42,12 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   const station = engine.station(ctx);
   assert.equal(station.stewardMode(), "dispatch");
   const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
-  const call = await invoke("todo", "one", { mode: "sync", task: "inspect" });
+  const call = await invoke("todo", "one", { mode: "sync", role: "steward", task: "inspect", budget: { kind: "turns", turns: 5 } });
   assert.equal(call.details.result.mode, "sync");
   assert.equal(station.stewardMode(), "investigate");
+  assert.equal(station.stewardAllowance.snapshot().remaining, 5);
+  station.noteScopeRequest();
+  assert.equal(station.stewardAllowance.snapshot().remaining, 4);
   assert.match(station.onSessionStop(ctx)?.additionalContext ?? "", /break or continue/);
   const finish = await invoke("js", "two", { code: "await api.break({})" });
   assert.equal(finish.isError, undefined);
@@ -85,10 +88,20 @@ test("flat todo sends two independent async jobs to the real fork ticket", async
   station.forkWindowPort = () => 200000;
   station.forkMeasuredBasePort = () => 1000;
   const todo = host.tools.get("todo");
-  const a = await todo.execute("async-a", { mode: "async", task: "implement" }, null, null, ctx);
-  const b = await todo.execute("async-b", { mode: "async", task: "test" }, null, null, ctx);
+  const a = await todo.execute("async-a", { mode: "async", role: "qa", path: "/parser/one", task: "test one", budget: { kind: "turns", turns: 13 } }, null, null, ctx);
+  const b = await todo.execute("async-b", { mode: "async", role: "qa", path: "/parser/two", task: "test two", budget: { kind: "unlimited" } }, null, null, ctx);
   assert.equal(a.details.result?.started, true, JSON.stringify(a));
   assert.equal(b.details.result?.started, true, JSON.stringify(b));
   assert.equal(launched.length, 2);
+  assert.deepEqual(launched.map(job => job.path), ["/parser/one", "/parser/two"]);
+  assert.deepEqual(launched.map(job => ledger.forks[job.forkId].stewardTurns), [13, null]);
+  assert.ok(launched.every(job => !/scope_join|reviewer|invariant/.test(job.receipt)));
+  assert.match(launched[0].receipt, /Local turns: 13/);
+  for (let i = 2; i < 11; ++i) {
+    const next = await todo.execute("qa-" + i, { mode: "async", role: "qa", path: "/parser/qa" + i,
+      task: "additional independent test", budget: { kind: "turns", turns: i } }, null, null, ctx);
+    assert.equal(next.details.result?.started, true, JSON.stringify(next));
+  }
+  assert.equal(launched.length, 11);
   assert.ok(launched.every(job => job.callerId === "root" && job.childDepth === 1));
 });

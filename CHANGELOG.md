@@ -4,6 +4,13 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [15.0.0]
+
+- Make QA a report-only async role with plain job paths; add synchronous, writable DevOps implementation and integration.
+- Use explicit turn allowances or unlimited, and remove legacy role ranks and per-tool budgets from the default protocol.
+- Permit read and grep in Steward with guidance; keep persistent writes denied in dispatch and investigation.
+- Keep ten async slots as advice, not an admission cap.
+
 ## [14.0.0]
 
 - Flat Steward: native `todo` opens a same-session investigation or dispatches

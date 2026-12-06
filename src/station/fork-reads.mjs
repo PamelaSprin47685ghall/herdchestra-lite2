@@ -291,6 +291,13 @@ function childRecordStart(messages, fork) {
 /** The receipt the subscope reads at its own start. */
 function childReceiptText(spec) {
   const path = spec.path ?? spec.scopeId ?? spec.forkId;
+  if (spec.flat) return [
+    scopeReceiptMarker(path),
+    "You are QA, an asynchronous worker. Write or run the assigned tests; do not delegate or edit implementation.",
+    "Task: " + spec.occam,
+    "Local turns: " + (spec.stewardTurns === null ? "unlimited" : spec.stewardTurns),
+    "Use break to return only a short assistant report; no transcript is merged. If still working, use continue.",
+  ].join("\n");
   const upscopePath = spec.upscopePath ?? "/";
   const callerPath = spec.callerPath ?? "/";
   const profession = typeof spec.profession === "string" ? spec.profession.trim() : "";

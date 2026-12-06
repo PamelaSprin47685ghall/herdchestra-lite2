@@ -1,17 +1,20 @@
-# Lite2 14.0 Steward protocol
+# Lite2 Steward protocol (15.0)
 
-Protocol for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `53e6042`.
+Default OMP protocol for Lite2 15.0.
 
 - The root is a Steward. There are no worker-owned descendants, path addressing,
   upscope/caller separation, inherited worker snapshot refs, peer messages,
   `scope_request/reply`, broadcasts, or a checklist.
 - Expose the familiar OMP `todo` tool as the only dispatch tool. Each dispatch
-  chooses async (from the current root prefix, report-only on completion) or sync
-  (enter investigation on the exact same root session, no child session).
+  chooses async QA (from the current root prefix, report-only on completion)
+  or sync Steward investigation / DevOps implementation in the same session.
+  An async path such as /parser/tests is a plain job label, not an authority or a tree.
   Only root dispatches. Running async jobs keep working during investigation;
   completions queue, but never interrupt or enter its context.
-- Outer loop: consume all ready reports, issue ready async jobs, optionally
-  enter one focused sync investigation. No `scope_join`, poll or empty model
+- Golden workflow: dispatch and investigate as Steward, write tests asynchronously
+  as QA alongside synchronous DevOps implementation, then integrate as DevOps.
+  Drain ready reports before dispatch. Ten async slots are a suggestion, not a cap.
+  Choose a budget of {kind:"turns",turns:N} or {kind:"unlimited"} per todo. No `scope_join`, poll or empty model
   turn while idle. Arm park only with a running async job, atomically against
   the ready queue. First result after park wakes once. Suppress further wakes
   until that wake consumes reports. User pause/abort must outrank auto-wake.
@@ -31,7 +34,8 @@ Protocol for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `53e60
 - Advertise root tool guidance separately from execution. Host-hard-deny edit,
   write, apply_patch aliases, ast_edit, manage_skill, and file-mutating LSP
   actions for Steward. Memory edits are direct persistent writes too. Apply
-  through native, JS and built-in wrapper routes. Otherwise permitted read/bash
+  through native, JS and built-in wrapper routes. DevOps can write normally.
+  Otherwise permitted read/grep/bash
   outside scope run normally and append a correction; ordinary Bash is
   intentionally not audited as a filesystem sandbox. Preserve host approvals.
 - Keep host system/tool schemas stable; mode/ready data go in the changing tail.
@@ -52,13 +56,12 @@ Protocol for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `53e60
 
 ## Verified checkout
 
-- 14.0 is the default in the OMP extension; use `HERD_STEWARD_14=0` to finish
+- The flat protocol is the default in the OMP extension; use `HERD_STEWARD_14=0` to finish
   a 13.x session on its own protocol.
 - Repository unit, property, architecture checks and lint pass.
-- OMP 19.4.5 RPC startup in a network namespace advertises exactly one dispatch
-  `todo`, plus `break`, `continue`, `js`, and the native `goal`. The two
-  interactive replay scenarios use an in-process fixture provider, a clean
-  profile, and no credentials or outbound network. They cover same-session
-  compaction and allowance, real Bash output with a warning, a denied native
-  write, two actual async workers, Goal parking, report wake, and completion.
+- OMP 19.4.5 offline fixtures use a clean profile, an in-process response
+  fixture, and no credentials or outbound network. Print mode covers Steward
+  read/grep/Bash, a denied Steward write, compaction, and a real DevOps write.
+  RPC keeps the session alive for two real QA workers and their report wakes.
+  The host tests also cover native Goal parking and completion.
 - Provider-specific cache hit rates and a paid benchmark have not been tested.

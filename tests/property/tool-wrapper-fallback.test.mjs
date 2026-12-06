@@ -148,6 +148,15 @@ describe("host-omp tool wrapper & fallback surface", () => {
 		).toThrow();
 		expect(f.rawWriteCalls).toBe(0);
 	});
+	test("DevOps native writes and JS writes pass the same gate", async () => {
+		const f = makeFixture({ tools: ["write"], stewardMode: "develop", mode: "DEVOPS", role: "devops" });
+		confiscateContext(() => f.engine, f.ctx);
+		const gateway = createToolGateway(() => f.engine);
+		const args = { path: "fixture.txt", content: "fixture" };
+		expect((await f.writeTool.execute("native", args, null, undefined, f.ctx)).isError).toBeUndefined();
+		expect((await gateway.execute("write", "inner", args, null, undefined, f.ctx)).isError).toBeUndefined();
+		expect(f.rawWriteCalls).toBe(2);
+	});
 	test("keeps tools visible, rewrites visible description to js wrapper, and preserves original docs in listSpecs", () => {
 		const f = makeFixture();
 		const gateway = createToolGateway(() => f.engine);

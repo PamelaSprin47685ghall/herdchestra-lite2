@@ -40,7 +40,8 @@ const E = loadDoc("errors");
  */
 export function handleForkCall(station, call, options = {}) {
   const args = parseArgs(call);
-  const batch = validateForkBatch(args);
+  const flat = station.stewardEnabled === true;
+  const batch = validateForkBatch(args, { flat });
   if (!batch.ok) {
     const denied = batchRefusal(batch);
     return errorResult(denied.code, denied.message);
@@ -65,6 +66,8 @@ export function handleForkCall(station, call, options = {}) {
     let text = receipts.get(item);
     if (text === undefined) {
       text = childReceiptText({
+        flat,
+        stewardTurns: item.stewardTurns,
         path: item.path,
         upscopePath: item.upscopePath,
         callerPath: item.callerPath,
@@ -87,7 +90,7 @@ export function handleForkCall(station, call, options = {}) {
     forks: ledger.order.map((id) => forkOf(ledger, id)),
     root: ledger.root ?? null,
     ownerId: ownerIdOf(station),
-    flat: station.stewardEnabled === true,
+    flat,
     callerPath,
     models: options.models ?? station.host?.model?.query?.(options.ctx) ?? null,
     hasSpawner: typeof spawner === "function",
@@ -117,6 +120,7 @@ export function handleForkCall(station, call, options = {}) {
   };
 
   const specOf = (fork, item) => ({
+    flat,
     forkId: fork.forkId,
     ownScopeId: fork.scopeId,
     scopeId: fork.scopeId,
@@ -157,6 +161,7 @@ export function handleForkCall(station, call, options = {}) {
       profession: item.profession,
       depth,
       budget: item.budget,
+      ...(flat ? { stewardTurns: item.stewardTurns } : {}),
       startedAt: Date.now(),
       targets: item.targets,
       birthContextTokens: item.birthContextTokens,

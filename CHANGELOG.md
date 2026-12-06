@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.5]
+
+- Ignore a stray path on synchronous todo calls. Async QA retains the existing job-path validation.
+
 ## [17.0.4]
 
 - Clarify that sync todo calls omit path and async QA uses a job label, not a filename.

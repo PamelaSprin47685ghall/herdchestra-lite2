@@ -177,7 +177,8 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
     "Always look to the far horizon of the task graph: keep the topological critical path in your own synchronous session, and dispatch every off-critical-path branch asynchronously",
     "The Golden Workflow is this philosophy in action",
     "drain ready QA reports first",
-    "1. Split & investigate:",
+    "1. Split & reconnoiter first:",
+    "reconnoitering before branching beats branching before reconnoitering",
     "2. Fan out TDD RED + implement GREEN together:",
     "3. Break after GREEN & pipeline or park outside:",
     "4. Integrate in DevOps:",
@@ -203,7 +204,7 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   })).details.result.role, "steward");
   const investigateText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   assert.match(investigateText, /mode: INVESTIGATE/);
-  assert.match(investigateText, /Investigate read-only[\s\S]*disjoint file ownership[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
+  assert.match(investigateText, /Investigate read-only[\s\S]*feeds both QA and DevOps through the shared prefix[\s\S]*disjoint file ownership[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
   assert.equal((await invoke("break", "inv-done", { report: "parseExpr(src) -> AST; QA owns tests/*, DevOps owns src/*" })).details.result.mode, "dispatch");
 
   // Step 2: Same-turn horizontal async QA RED fan-out followed immediately by sync DevOps GREEN.

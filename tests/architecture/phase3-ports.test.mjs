@@ -23,7 +23,7 @@ describe("B1 — the dead scope switch is deleted", () => {
 		expect(PORT_NAMES).not.toContain("scope");
 	});
 
-	test("HERD_SCOPE is a feature env now, never a port", () => {
+	test("HERD_SCOPE is retired, never a port and never a feature", () => {
 		const resolved = resolvePorts({}, { HERD_SCOPE: "aggressive" });
 		expect(resolved.ok).toBe(true);
 		expect(Object.hasOwn(resolved.ports, "scope")).toBe(false);
@@ -31,7 +31,8 @@ describe("B1 — the dead scope switch is deleted", () => {
 		const built = buildPorts({ HERD_SCOPE: "aggressive" });
 		expect(built.ok).toBe(true);
 		expect(Object.hasOwn(built.names, "scope")).toBe(false);
-		expect(built.features.values.scope).toBe("aggressive");
+		expect(Object.hasOwn(built.features.values, "scope")).toBe(false);
+		expect(built.features.values).toEqual({ chinese: "on" });
 	});
 
 	test("a ticket that still asks for scope is refused as an unknown port", () => {

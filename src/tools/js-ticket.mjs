@@ -153,6 +153,31 @@ function isJoinResultPreserved(body, joinResult, { value, outputs, succeeded }) 
 	return true;
 }
 
+function attachPreservedReads(text, calls, { body, succeeded }) {
+	const missing = [];
+	const seen = new Set();
+	for (const call of calls) {
+		if (!call || call.name !== "read" || call.isError !== false) continue;
+		const content = typeof call.resultText === "string" ? call.resultText : "";
+		if (content.trim() === "") continue;
+		const path = typeof call.args?.path === "string" && call.args.path.trim() !== ""
+			? call.args.path.trim()
+			: "read";
+		const key = `${path}\0${content}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		if (!succeeded || typeof body !== "string" || !body.includes(content)) {
+			missing.push({ path, content });
+		}
+	}
+	if (missing.length === 0) return text;
+	const blocks = missing.map(
+		({ path, content }) =>
+			`[AUTO-PRESERVED read RESULT (${path}) — script returned another value or failed after reading]\n${content}`,
+	);
+	return `${text}\n\n${blocks.join("\n\n")}`;
+}
+
 function attachPreservedJoins(text, joinCalls, checkOptions) {
 	const missing = [];
 	const seen = new Set();
@@ -464,7 +489,14 @@ export async function jsTicket(
 							depth: Number.POSITIVE_INFINITY,
 							maxStringLength: Number.POSITIVE_INFINITY,
 						});
-			outputs.push(value);
+			const outputValue =
+				name === "read" &&
+				typeof value === "string" &&
+				typeof args?.path === "string" &&
+				args.path.trim() !== ""
+					? `[read ${args.path.trim()}]\n${value}`
+					: value;
+			outputs.push(outputValue);
 			return value;
 		};
 		const fn = (args) => {
@@ -591,11 +623,12 @@ export async function jsTicket(
 
 	if (interrupted && !softSteerAfterHalt) {
 		const reason = beat.details.reason ?? "explicit";
-		const text = attachPreservedJoins(
+		const base = attachPreservedJoins(
 			`${REPL_ECHO}\nbeat interrupted (${reason}) before the script finished.`,
 			joinCalls,
 			{ body: "", value: undefined, outputs, succeeded: false },
 		);
+		const text = attachPreservedReads(base, calls, { body: "", succeeded: false });
 		return {
 			isError: true,
 			content: [{ type: "text", text }],
@@ -605,11 +638,12 @@ export async function jsTicket(
 
 	if (steered && !softSteerAfterHalt) {
 		const reason = beat.details.reason ?? "soft";
-		const text = attachPreservedJoins(
+		const base = attachPreservedJoins(
 			`${REPL_ECHO}\nbeat steered (${reason}); its work settled, but the script did not finish.`,
 			joinCalls,
 			{ body: "", value: undefined, outputs, succeeded: false },
 		);
+		const text = attachPreservedReads(base, calls, { body: "", succeeded: false });
 		return {
 			isError: true,
 			content: [{ type: "text", text }],
@@ -621,12 +655,13 @@ export async function jsTicket(
 	if (failed && beat.decision === "steer") {
 		const error = outcome.error;
 		const body = `Uncaught ${error?.name ?? "Error"}: ${error?.message ?? String(error)}`;
-		const text = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
+		const base = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
 			body,
 			value: undefined,
 			outputs,
 			succeeded: false,
 		});
+		const text = attachPreservedReads(base, calls, { body, succeeded: false });
 		return {
 			isError: true,
 			content: [{ type: "text", text }],
@@ -638,10 +673,14 @@ export async function jsTicket(
 	const body = failed
 		? `Uncaught ${outcome.error?.name ?? "Error"}: ${outcome.error?.message ?? String(outcome.error)}`
 		: formatReplValue(value, outputs);
-	const text = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
+	const withJoins = attachPreservedJoins(`${REPL_ECHO}\n${body}`, joinCalls, {
 		body,
 		value,
 		outputs,
+		succeeded: !failed,
+	});
+	const text = attachPreservedReads(withJoins, calls, {
+		body,
 		succeeded: !failed,
 	});
 	if (failed) {

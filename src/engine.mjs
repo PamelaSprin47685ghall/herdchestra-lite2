@@ -13,7 +13,6 @@ import { createForkWiring } from "./wiring/fork-wiring.mjs";
 import { createScopes } from "./scope/scopes.mjs";
 import { createTools } from "./tools/catalog.mjs";
 import { preloadDocs, render } from "./prompts/index.mjs";
-import { preloadSkills } from "./prompts/skills.mjs";
 
 /** A refusal is data with both sides named; a half table wires another system. */
 function resolvePortsOrThrow(env, report) {
@@ -96,7 +95,7 @@ export function createEngine({ host = {}, tickets = {}, env = process.env, prici
 		}),
 		scopes,
 		text: Object.freeze({
-			preload: () => preloadDocs() + preloadSkills(),
+			preload: () => preloadDocs(),
 			render: (name, vars) => render(name, vars),
 		}),
 		ports: ports.names,

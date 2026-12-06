@@ -4,6 +4,12 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.0]
+
+- Make the constitution live: the protocol-neutral stance is injected into every managed prompt, and the Steward application is injected for the flat Steward protocol. Anti-Goodhart, candor, Chesterton's fence, DRY/KISS, verifier rigor, the decision method, verification economy, records, and communication now reach the model instead of living in a legacy-only file.
+- Retire the inert feature switches (`testing`, `constitution`, `framing`, `scope`, `workspace`) and their prompt sections. `/herd` exposes only `chinese`; the legacy path keeps its role mechanics in `system.md`, `fork-join.md`, and `errors.md` but no longer injects the 13.x policy sections.
+- Delete `resources/prompts/features.md`, the inlined meta skills under `resources/skills/`, and the idle `featureSections`/`sectionKeys`/`META_SKILLS_SENTINEL` machinery. The legacy idle-hands summary remains, without the `scope=hard` gate.
+
 ## [16.0.3]
 
 - Align out-of-scope reminders, tool descriptions, and QA receipts with the ordered Steward reconnaissance, QA, and DevOps workflow.

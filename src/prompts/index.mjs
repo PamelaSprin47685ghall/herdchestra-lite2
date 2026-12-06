@@ -100,8 +100,8 @@ export function render(template, vars = {}) {
  * first tool call that needs it.
  */
 export const DOCUMENTS = [
+	"constitution",
 	"errors",
-	"features",
 	"receipts/relay",
 	"receipts/scope",
 	"system",

@@ -47,7 +47,7 @@ function joinRoleList(parts) {
  * root included. A role at or over capacity is dropped, and the whole line
 	 * disappears when every role is full. `+` marks a count as a lower bound;
 	 * `reviewer` is a single slot and takes no `+`. The projection mints the line
-	 * only for a manager whose active `scope` feature is `hard`.
+	 * only for a manager with a fresh directory delta.
 	 */
 function idleHandsSummary(runningByRole) {
 	if (!runningByRole || typeof runningByRole !== "object") return null;
@@ -117,7 +117,6 @@ export function projectCapabilities({
 	selfPath = "/",
 	scopesDelta = null,
 	runningByRole = null,
-	featureScope = "hard",
 	hostToolNames = [],
 	chinese = "on",
 } = {}) {
@@ -196,7 +195,7 @@ export function projectCapabilities({
 		? mode === "STEWARD" && idle > 0
 			? idle + " of 10 suggested async slots are idle (not a cap). Paid-for hands sit idle while you work alone; parallel capacity burns, and nobody will assign them work for you. You are the bottleneck; every hour you serialize is a choice. Give them the next slices now, before your successor inherits a roster of spectators."
 			: null
-		: hasDelta && role === ROLE_MANAGER && featureScope === "hard"
+		: hasDelta && role === ROLE_MANAGER
 			? idleHandsSummary(runningByRole)
 			: null;
 

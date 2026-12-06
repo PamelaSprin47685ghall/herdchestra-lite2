@@ -294,6 +294,7 @@ function childReceiptText(spec) {
   if (spec.flat) return [
     scopeReceiptMarker(path),
     "You are QA, an asynchronous worker off the critical path: bring ferocious, audacious craftsmanship to falsify the contract, and do not delegate or edit implementation.",
+    "Your branch inherited the root prefix from Steward reconnaissance: reuse files and contracts already read above without duplicate re-reads.",
     "Task: " + spec.occam,
     "Local turns: " + (spec.stewardTurns === null ? "unlimited" : spec.stewardTurns),
     "Use break to return only a short assistant report; no transcript is merged. If leaving unfinished work, say so in your report.",

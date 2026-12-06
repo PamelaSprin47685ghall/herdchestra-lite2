@@ -240,3 +240,88 @@ describe("scope_join non-drop safeguard (Option A)", () => {
 		expect(res.content[0].text).toContain("line3");
 	});
 });
+
+describe("api.read non-drop safeguard in jsTicket", () => {
+	const readStation = {
+		beginJsCall: () => ({ tools: ["read", "break"] }),
+		finishJsCall() {},
+	};
+	const files = {
+		"parser/parser.go": "package parser\nfunc ParseExpr() {}\n",
+		"parser/token.go": "package parser\ntype Token int\n",
+	};
+	const readHost = {
+		dispatchInnerTool: (name, _id, args) => {
+			if (name === "read") {
+				const body = files[args?.path];
+				if (!body) return Promise.resolve({ isError: true, content: [{ type: "text", text: "ENOENT" }] });
+				return Promise.resolve({ content: [{ type: "text", text: body }] });
+			}
+			if (name === "break") {
+				return Promise.resolve({
+					content: [{ type: "text", text: "Scope exited." }],
+					details: { result: { mode: "dispatch" } },
+				});
+			}
+			return Promise.resolve({ content: [{ type: "text", text: "ok" }] });
+		},
+	};
+
+	test("auto-preserves api.read content when script ends with return await api.break(...)", async () => {
+		const res = await jsTicket(
+			readStation,
+			"read-then-break",
+			{ code: 'await api.read({ path: "parser/parser.go" }); return await api.break({ report: "ready" });' },
+			{},
+			null,
+			readHost,
+		);
+		expect(res.isError).not.toBe(true);
+		expect(res.content[0].text).toContain("AUTO-PRESERVED read RESULT (parser/parser.go)");
+		expect(res.content[0].text).toContain("func ParseExpr() {}");
+	});
+
+	test("auto-preserves earlier api.read when script returns only the last read or a summary", async () => {
+		const res = await jsTicket(
+			readStation,
+			"two-reads-one-return",
+			{ code: 'await api.read({ path: "parser/parser.go" }); return await api.read({ path: "parser/token.go" });' },
+			{},
+			null,
+			readHost,
+		);
+		expect(res.isError).not.toBe(true);
+		expect(res.content[0].text).toContain("type Token int");
+		expect(res.content[0].text).toContain("AUTO-PRESERVED read RESULT (parser/parser.go)");
+		expect(res.content[0].text).not.toContain("AUTO-PRESERVED read RESULT (parser/token.go)");
+	});
+
+	test("auto-preserves settled api.read when a subsequent call in the same script throws", async () => {
+		const res = await jsTicket(
+			readStation,
+			"read-then-throw",
+			{ code: 'await api.read({ path: "parser/parser.go" }); await api.read({ path: "missing.go" });' },
+			{},
+			null,
+			readHost,
+		);
+		expect(res.isError).toBe(true);
+		expect(res.content[0].text).toContain("AUTO-PRESERVED read RESULT (parser/parser.go)");
+		expect(res.content[0].text).toContain("func ParseExpr() {}");
+	});
+
+	test("labels implicit multi-read outputs by path without duplicating as AUTO-PRESERVED", async () => {
+		const res = await jsTicket(
+			readStation,
+			"implicit-multi-read",
+			{ code: 'await api.read({ path: "parser/parser.go" }); await api.read({ path: "parser/token.go" });' },
+			{},
+			null,
+			readHost,
+		);
+		expect(res.isError).not.toBe(true);
+		expect(res.content[0].text).toContain("[read parser/parser.go]");
+		expect(res.content[0].text).toContain("[read parser/token.go]");
+		expect(res.content[0].text).not.toContain("AUTO-PRESERVED");
+	});
+});

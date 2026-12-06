@@ -53,9 +53,14 @@ test("the 14.0 native catalog has one todo, no checklist or legacy scope tools",
   assert.match(todo.description, /pipeline stages, not a task-type menu[\s\S]*1\) sync steward for thorough pre-branch reconnaissance[\s\S]*2\) async qa[\s\S]*3\) sync devops/);
   assert.match(brk.description, /never push unfinished investigation into DevOps[\s\S]*dispatch async QA TDD RED todo\(s\) before opening sync DevOps GREEN/);
   assert.deepEqual(todo.parameters.required, ["mode", "role", "task", "budget"]);
-  assert.deepEqual((await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect", budget: unlimited })).details.result,
-    { mode: "sync", role: "devops", task: "inspect" });
+  const devopsCall = await todo.execute("turn-1", { mode: "sync", role: "devops", task: "inspect parser/parser.go", budget: unlimited });
+  assert.deepEqual(devopsCall.details.result, { mode: "sync", role: "devops", sameSession: true });
+  assert.match(devopsCall.content[0].text, /Entered sync DevOps in this same session[\s\S]*Do NOT re-read unchanged files/);
+  assert.doesNotMatch(devopsCall.content[0].text, /inspect parser\/parser\.go/);
   assert.equal(receipts[0].callId, "turn-1");
+  const breakCall = await brk.execute("turn-2", { report: "long handoff summary" });
+  assert.match(breakCall.content[0].text, /Scope exited in this same session/);
+  assert.doesNotMatch(breakCall.content[0].text, /long handoff summary/);
 });
 
 test("plain paths and typed allowances are enforced, while DevOps is synchronous", async () => {

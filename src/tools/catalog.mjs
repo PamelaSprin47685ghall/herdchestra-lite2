@@ -209,7 +209,7 @@ export function createTools({ stationFor, tickets, stewardControl = null }) {
 				signal ?? null,
 				toolCallId,
 			);
-			const rendered = renderControlContent(result);
+			const rendered = steward14 ? result : renderControlContent(result);
 			const advice = steward14 && name === "todo" ? station.stewardAdvice?.() : null;
 			return advice ? { ...rendered, content: [...rendered.content, { type: "text", text: advice }] } : rendered;
 		},

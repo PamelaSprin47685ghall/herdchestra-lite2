@@ -82,11 +82,8 @@ export function compareBranchFrames(owner, config) {
 		read(owner, "systemPrompt");
 	const ownerTools = call(owner, "getEnabledToolNames");
 	const ownerMounted = mountedToolView(owner);
-	const ownerKey =
-		read(read(owner, "agent"), "promptCacheKey") ??
-		config?.taskPromptCacheKey ??
-		read(owner, "sessionId") ??
-		null;
+	const ownerKey = ownerCacheRoute(owner, config?.model, config?.taskPromptCacheKey).key ??
+		read(owner, "sessionId") ?? null;
 	const flowKey =
 		config?.providerPromptCacheKey ??
 		config?.taskPromptCacheKey ??
@@ -174,6 +171,26 @@ function mountedToolView(owner) {
 	if (Array.isArray(current)) return current;
 	const legacy = call(owner, "getMountedXdevToolNames");
 	return Array.isArray(legacy) ? legacy : null;
+}
+
+/**
+ * Ask the host for the effective route, not just the on-disk header. A task
+ * family key can already be in use while its header write is still pending.
+ * Older hosts without the resolver continue to forward the header as before.
+ */
+function ownerCacheRoute(owner, model, legacyTaskKey) {
+	const pinned = read(read(owner, "agent"), "promptCacheKey");
+	if (isNonEmptyString(pinned)) return { key: pinned, legacyHeader: false };
+	const resolve = read(owner, "getPromptCacheKeyForModel");
+	if (typeof resolve === "function") {
+		try {
+			const key = resolve.call(owner, model);
+			return { key: isNonEmptyString(key) ? key : undefined, legacyHeader: false };
+		} catch {
+			// A host with an unavailable resolver may still expose the legacy header.
+		}
+	}
+	return { key: isNonEmptyString(legacyTaskKey) ? legacyTaskKey : undefined, legacyHeader: true };
 }
 
 /** Call a zero-argument method and return null when it is absent or throws. */
@@ -439,8 +456,10 @@ export function deriveBranchConfig(options = {}) {
 
 	const header = call(manager, "getHeader");
 	const taskPromptCacheKey = header && typeof header === "object" ? header.taskPromptCacheKey : undefined;
-	const agentPromptCacheKey = read(read(owner, "agent"), "promptCacheKey");
-	const promptCacheKey = agentPromptCacheKey ?? (taskPromptCacheKey === undefined ? sessionId : undefined);
+	const cacheRoute = ownerCacheRoute(owner, model, taskPromptCacheKey);
+	const promptCacheKey = cacheRoute.legacyHeader && cacheRoute.key
+		? undefined
+		: cacheRoute.key ?? sessionId;
 
 	const configuredThinking =
 		call(owner, "configuredThinkingLevel") ??

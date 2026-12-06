@@ -18,6 +18,7 @@ shouldActivatePrintGoal,
 import { record } from "../host/diagnostics.mjs";
 import { installContextPreparation } from "../host/context-preparation.mjs";
 import { wireProviderObservation } from "../host/provider-observer.mjs";
+import { pinAppendOnlyHistory } from "../host/cache-policy.mjs";
 
 
 import { USER_ABORT_CAPTURE } from "../host/process-symbols.mjs";
@@ -182,6 +183,10 @@ export function wireHooks(pi, engine) {
 	}
 	pi.on("before_provider_request", (_event, ctx) => {
 		const station = stationOf(ctx);
+		if (station.stewardEngaged?.()) {
+			const session = dispatchSession(ctx);
+			pinAppendOnlyHistory(session?.settings ?? session?.extensionRunner?.sessionSettings);
+		}
 		station.noteScopeRequest?.();
 	});
 	pi.on("session_start", (_event, ctx) => {

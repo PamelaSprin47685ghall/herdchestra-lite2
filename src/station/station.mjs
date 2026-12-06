@@ -24,7 +24,7 @@
  * - `pi.sendUserMessage(text, { deliverAs: "steer" })` queues a user prompt.
  */
 
-  import { stewardReceiptGuide } from "../steward/guidance.mjs";
+  import { stewardCompactGuide, stewardReceiptGuide } from "../steward/guidance.mjs";
 import { withoutParkedGoal } from "../steward/transcript.mjs";
 import { subscribeLedger } from "../scope/ledger-charge.mjs";
 import { formatReports, peekReports, rootWork, takeReports } from "../steward/ledger.mjs";
@@ -98,6 +98,9 @@ import {
 	createProjectionState,
 	project,
 	renderReceipt,
+	resetModeGuide,
+	settleModeGuide,
+	shouldEmitModeGuide,
 	stageDirMeta,
 } from "./domain/projection.mjs";
 import { closedLeafId } from "./domain/snapshot-leaf.mjs";
@@ -586,6 +589,7 @@ export class SessionStation {
 		// The baseline advances only on an assistant reply that was neither
 		// aborted nor failed; the kernel owns that rule.
 		settleBaseline(this.baselineState(), message);
+		settleModeGuide(this.projectionState(), message);
 	}
 
 	measuredOccupancy() {
@@ -993,7 +997,6 @@ export class SessionStation {
 			autopilot: this.state?.relay?.goal === true,
 			goalFallback: this.state?.relay?.goalFallback === true,
 			chinese: this.state?.features?.chinese ?? "on",
-			featureScope: this.state?.features?.scope ?? "hard",
 			unreceived: ledger ? unreceivedChildren(ledger, ownerId ?? "root").length : 0,
 			canStop: this.state?.relay?.canStop === true,
 			contextOverHalf: this.contextNudgeArmed(ctx, messages),
@@ -1065,6 +1068,10 @@ export class SessionStation {
 	resetTurnProjection() {
 		this.turnProjection = null;
 		this.turnFirstFrame = undefined;
+	}
+
+	resetStewardGuide() {
+		resetModeGuide(this.projectionState());
 	}
 
 	/** Record the turn's first outer tool frame (authoritative message order overrides fallback). */
@@ -1308,9 +1315,9 @@ export class SessionStation {
 	// -- Context transform (sync) -----------------------------------------------
 
 	nativeStewardContext(messages) {
-		const native = messages.some(m => m?.herdSkill === true)
-			? messages.filter(m => m?.herdSkill !== true) : messages;
-		return withoutParkedGoal(native, this.stewardParkedIds);
+		// Historical receipts were already sent. Mode changes append a new
+		// boundary rather than deleting and later reintroducing those bytes.
+		return withoutParkedGoal(messages, this.stewardParkedIds);
 	}
 
 	transformContext(original, ctx) {
@@ -1970,11 +1977,17 @@ export class SessionStation {
 			chinese: this.state?.features?.chinese ?? "on",
 		});
 		stageScan(this.baselineState(), this.projectionState().lastDirMeta);
+		const engaged = this.stewardEngaged();
+		const guide = engaged
+			? shouldEmitModeGuide(this.projectionState(), projection.mode)
+				? stewardReceiptGuide(projection.mode)
+				: stewardCompactGuide(projection.mode)
+			: "";
 		const ownerId =
 			this.forkOwnerId();
 		return {
 			role: "user",
-			content: [{ type: "text", text: this.stewardEngaged() ? text + "\n" + stewardReceiptGuide(projection.mode) : text }],
+			content: [{ type: "text", text: guide ? text + "\n" + guide : text }],
 			attribution: "agent",
 			timestamp: Date.now(),
 			autopilot: this.state?.relay?.goal === true,

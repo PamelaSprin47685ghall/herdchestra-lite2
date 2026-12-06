@@ -6,7 +6,6 @@ import fc from "fast-check";
 
 import { renderYamlView } from "../../src/format/yaml-view.mjs";
 import { appendHandoffCompaction, countHandoffCompactions } from "../../src/handoff/session.mjs";
-import { defaultFeatures } from "../../src/features/herd/features.mjs";
 import { loadDoc, placeholderNames, render } from "../../src/prompts/index.mjs";
 import { injectSystemPrompt, persistentOperatingSkill } from "../../src/prompts/inject.mjs";
 import { collectUserPrompts, mergeUserPrompts } from "../../src/relay/prompts.mjs";
@@ -592,8 +591,8 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 		detach();
 	});
 
-	test("PM-3: occam、reviewer、Golden workflow 与 clean-room workspace.clean 提示词与协议契约", () => {
-		for (const docName of ["system", "errors", "receipts/scope", "receipts/relay", "tools/fork-join", "vibe-mode"]) {
+	test("PM-3: the constitution is live in the Steward prompt and the legacy fork contract stays intact", () => {
+		for (const docName of ["constitution", "system", "errors", "receipts/scope", "receipts/relay", "tools/fork-join", "vibe-mode"]) {
 			const doc = loadDoc(docName);
 			for (const text of Object.values(doc)) {
 				const vars = Object.fromEntries(placeholderNames(text).map((k) => [k, "X"]));
@@ -645,25 +644,47 @@ describe("src/format, prompts, relay, handoff — 横切模块不变量 (YV-1, P
 
 		expect(persistentOperatingSkill.trim().split(/\s+/).length).toBeLessThanOrEqual(1300);
 
-		const defaultPrompt = injectSystemPrompt("Host.", { features: defaultFeatures() });
+		const legacyPrompt = injectSystemPrompt("Host.");
 		for (const key of ["fork.occam", "fork.invariant", "return.dafny"]) {
-			expect(defaultPrompt).toContain(`### ${key}`);
-			expect(defaultPrompt).toContain(forkDoc[key]);
+			expect(legacyPrompt).toContain(`### ${key}`);
+			expect(legacyPrompt).toContain(forkDoc[key]);
 		}
-		expect(defaultPrompt).toContain("### Golden workflow");
-		expect(defaultPrompt).toContain("/inspector.A/manager.A");
-		expect(defaultPrompt).toContain("/inspector.A/reviewer.A");
-		expect(defaultPrompt).toContain("### External repository boundary");
-		expect(defaultPrompt).toContain("### Developer discipline: DRY, KISS, and elegant");
-		expect(defaultPrompt).toContain("### Reviewer rigor: ferocious and audacious");
-		expect(defaultPrompt).toContain("### Never echo or rubber-stamp");
-		expect(defaultPrompt).toContain("Fei Xiaotong");
-		expect(defaultPrompt).toContain("Annie Dillard");
-		expect(defaultPrompt).not.toContain("Obey AGENTS.md as much as possible");
-		expect(defaultPrompt).not.toContain("Land concrete changes early");
-		expect(defaultPrompt).not.toContain("OVERTIME");
-		expect(defaultPrompt).not.toContain("a_ferocious_audacious_master_would_change_nothing");
-		expect(defaultPrompt).not.toMatch(/\bdevops\b/i);
+		expect(legacyPrompt).toContain("### Anti-Goodhart");
+		expect(legacyPrompt).toContain("### Candor, uncertainty, and blame");
+		expect(legacyPrompt).toContain("### Chesterton's fence and poka-yoke");
+		expect(legacyPrompt).toContain("### The intrinsic ledger");
+		expect(legacyPrompt).toContain("### Never echo or rubber-stamp");
+		expect(legacyPrompt).not.toContain("### The critical path");
+		expect(legacyPrompt).not.toContain("### Verification economy");
+		expect(legacyPrompt).not.toMatch(/\bdevops\b/i);
+
+		const stewardPrompt = injectSystemPrompt("Host.", { steward14: true });
+		for (const heading of [
+			"### Anti-Goodhart",
+			"### Candor, uncertainty, and blame",
+			"### Chesterton's fence and poka-yoke",
+			"### The intrinsic ledger",
+			"### Developer discipline: DRY, KISS, and elegant",
+			"### Verifier rigor: ferocious and audacious",
+			"### Never echo or rubber-stamp",
+			"### The critical path",
+			"### Verification economy",
+			"### Red, Green, and the information test",
+			"### Test rituals to refuse",
+			"### Records",
+			"### Communication",
+		]) {
+			expect(stewardPrompt).toContain(heading);
+		}
+		expect(stewardPrompt).toContain("Fei Xiaotong");
+		expect(stewardPrompt).toContain("Annie Dillard");
+		expect(stewardPrompt).not.toContain("scope_fork");
+		expect(stewardPrompt).not.toContain("Golden workflow");
+		expect(stewardPrompt).not.toContain("occam");
+		expect(stewardPrompt).not.toContain("dafny");
+		expect(stewardPrompt).not.toContain("ROOT_AUTOPILOT");
+		expect(stewardPrompt).not.toContain("OVERTIME");
+		expect(stewardPrompt).not.toContain("a_ferocious_audacious_master_would_change_nothing");
 	});
 
 	test("PM-1: injectSystemPrompt 包含原内容且重复注入幂等", () => {

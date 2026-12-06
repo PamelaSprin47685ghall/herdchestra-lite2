@@ -97,14 +97,11 @@ function commitError(phase, cause) {
 
 function syncLiveReceipt(live, prefix, receipt) {
 	if (!live) return;
-	const start = receiptStart(live);
-	if (!sameTurnMessage(lastTurnMessage(live.slice(0, start)), lastTurnMessage(prefix))) {
+	if (!sameTurnMessage(lastTurnMessage(live), lastTurnMessage(prefix))) {
 		throw new Error("Live history and the request end at different messages.");
 	}
-	if (start === live.length - 1 && live[start] === receipt) return;
-	// Replace only the current unconsumed receipt run. Earlier receipts belong
-	// to completed requests and must keep their original bytes and positions.
-	live.splice(start, live.length - start, receipt);
+	if (sameMessage(live.at(-1), receipt)) return;
+	live.push(receipt);
 }
 
 /**
@@ -129,7 +126,7 @@ export function commitSkillReceipt(manager, messages, source = null) {
 		throw commitError("session lookup", error);
 	}
 
-	const prefix = messages.slice(0, receiptStart(messages));
+	const prefix = messages.slice(0, -1);
 	let receipt;
 	let reuse = false;
 	try {
@@ -140,7 +137,9 @@ export function commitSkillReceipt(manager, messages, source = null) {
 			const transcript = branchMessages(manager, { transcript: true });
 			if (sameTurnMessage(lastTurnMessage(transcript), tail)) journal = transcript;
 		}
-		const key = turnKey(prefix);
+		// Consecutive mode receipts share a turn key but each is retained in
+		// order: even a request with no assistant reply may have reached cache.
+		const key = turnKey(messages.slice(0, receiptStart(messages)));
 		const persisted = journal.at(-1);
 		if (isSkill(persisted)) {
 			const carried = prefix.findLastIndex((message) => sameMessage(message, persisted));
@@ -202,6 +201,6 @@ export function commitSkillReceipt(manager, messages, source = null) {
 		// without writing a second copy or refreshing the clock text.
 		throw commitError("live history write", error);
 	}
-	return [...prefix, receipt];
+	return sameMessage(prefix.at(-1), receipt) ? prefix : [...prefix, receipt];
 }
 

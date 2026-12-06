@@ -8,7 +8,6 @@ import {
 	INPUT_ROLES,
 	committedToolCallIds,
 	journalOmits,
-	receiptStart,
 	samePersistedMessage,
 	toolCallIds,
 } from "./message-identity.mjs";
@@ -46,7 +45,9 @@ function checkState(station, stamp) {
  * A frame is one assistant message and the tool results it declares. The host
  * appends frames and results separately, so a frame can appear anywhere in the
  * uncommitted tail, including after a queued steer. Those frames never became
- * model input and are isolated.
+ * model input and are isolated only when the assistant explicitly failed or
+ * was aborted. A valid or unclassified frame may still be settling; do not
+ * rewrite the loop context around it.
  *
  * A tool result whose assistant frame is still in the committed prefix is a
  * half-committed frame. Its request cannot take a receipt between the call and
@@ -68,6 +69,7 @@ function partitionPending(pending, prefix) {
 		if (role === "assistant") {
 			frame = toolCallIds(message);
 			recovered.push(message);
+			if (message.stopReason !== "aborted" && message.stopReason !== "error") frameInFlight = true;
 			continue;
 		}
 		if (role === "toolResult") {
@@ -207,9 +209,8 @@ function commitPrepared(registration, binding, signal, context, request, receipt
 		throw failure("CONTEXT_PREPARATION_INVALID_RECEIPT", "The station did not supply a skill receipt.");
 	}
 	const { session, station } = binding;
-	// A mode toggle regenerates the receipt for the same turn. Keep a receipt
-	// already in the prefix only when preparation reused that exact object;
-	// otherwise append the fresh one so the commit path can replace it.
+	// A new mode is appended to the committed prefix. A reused receipt
+	// already at the tail should not appear twice.
 	const tail = split.prefix.at(-1);
 	const messages = tail?.herdSkill === true && tail === receipt
 		? split.prefix
@@ -228,8 +229,7 @@ function commitPrepared(registration, binding, signal, context, request, receipt
 		// the journal nor live history is touched, so the next preparation
 		// retries the canonical commit from a clean state.
 		record("context", error, { phase: error.phase ?? "commit", tolerated: true, ephemeral: true });
-		const start = receiptStart(messages);
-		context.messages = [...messages.slice(0, start), receipt, ...split.pending];
+		context.messages = [...messages, ...split.pending];
 		return;
 	}
 	// Pending inputs still belong to the host. It emits and persists them after

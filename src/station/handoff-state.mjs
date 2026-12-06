@@ -39,6 +39,7 @@ export function finishRewind(station, { rebaseAnchor = false } = {}) {
 	// starts unlatched and un-frozen.
 	station.resetTurnTerminated?.();
 	station.resetTurnProjection?.();
+	station.resetStewardGuide?.();
 	if (rebaseAnchor && typeof station.anchor?.rebase === "function") {
 		station.anchor.rebase();
 	} else {

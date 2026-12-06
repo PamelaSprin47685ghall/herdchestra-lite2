@@ -22,6 +22,7 @@ import {
 } from "./handoff-state.mjs";
 import { insideScopeNudge, rootReturnNudge, stopNudge } from "./texts.mjs";
 import { toolCalls } from "../transcript/index.mjs";
+import { nativeStewardBoundary } from "../steward/transcript.mjs";
 
 /** The branch's own fork id, or null at the root. */
 function ownerIdOf(station) {
@@ -95,7 +96,10 @@ function receiptMatches(station, message, ctx, options = null) {
 }
 
 function prepareRequest(station, ctx, previous, history) {
-	if (!managesRequest(station, ctx) || (station.stewardEnabled && !station.stewardEngaged())) return null;
+	if (!managesRequest(station, ctx)) return null;
+	if (station.stewardEnabled && !station.stewardEngaged()) {
+		return nativeStewardBoundary(history?.prefix ?? station.contextMessages());
+	}
 	// Commit every transition before dispatching. `restoreScopedModel` detaches
 	// a ticket, and its synchronous prefix must observe a fully prepared
 	// request, not a half-updated state.
@@ -388,6 +392,7 @@ function onSessionStop(station, ctx, evidence = null) {
     	clearPendingRootRewind(station);
     	station.resetTurnTerminated?.();
     	station.resetTurnProjection?.();
+	station.resetStewardGuide?.();
     	// The destination session restores its own modes; this process's mirror is
   	// stale until the host reports the new state.
   	station.resetGoalFallbackState?.();
@@ -405,6 +410,7 @@ function onSessionCompact(station, ctx) {
   	clearPendingRootRewind(station);
   	station.resetTurnTerminated?.();
   	station.resetTurnProjection?.();
+	station.resetStewardGuide?.();
   	truncateForHostBoundary(station.state);
 	station.markHostBoundaryCurrent(station.contextMessages());
 	station.resetDirectoryBaseline?.();
@@ -429,7 +435,6 @@ function onBeforeAgentStart(station, event, ctx) {
 			? station.host.tools.listSpecs(ctx) ?? []
 			: [];
 	const prompt = injectSystemPrompt(event?.systemPrompt, {
-		features: station.state?.features,
 		toolSpecs: specs,
 		steward14: station.stewardEnabled === true,
 	});

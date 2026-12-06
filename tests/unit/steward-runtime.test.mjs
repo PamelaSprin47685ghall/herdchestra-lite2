@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activate } from "../../host-omp/src/main.mjs";
 import { createBracketLedger, markReady, registerFork } from "../../src/scope/ledger-brackets.mjs";
-import { stewardReceiptGuide } from "../../src/steward/guidance.mjs";
+import { stewardCompactGuide, stewardReceiptGuide } from "../../src/steward/guidance.mjs";
 import { executeWrappedGoalTool } from "../../host-omp/src/host/tickets/goal.mjs";
 
 function wireFakeHost() {
@@ -42,6 +42,12 @@ test("actual host activation for the preview drives one native/JS Steward sessio
   assert.equal(host.commands.has("herd-goal"), false);
   const station = engine.station(ctx);
   assert.equal(station.stewardMode(), "native");
+  const seeded = station.onBeforeAgentStart({ systemPrompt: "Host." }, ctx);
+  assert.match(seeded?.systemPrompt ?? "", /### Anti-Goodhart/);
+  assert.match(seeded?.systemPrompt ?? "", /### Candor, uncertainty, and blame/);
+  assert.match(seeded?.systemPrompt ?? "", /### The critical path/);
+  assert.match(seeded?.systemPrompt ?? "", /### Verification economy/);
+  assert.doesNotMatch(seeded?.systemPrompt ?? "", /scope_fork|Golden workflow|ROOT_AUTOPILOT/);
   assert.equal(station.prepareRequest(ctx, null, { prefix: [], pending: [] }), null);
   assert.equal(station.onSessionStop(ctx), undefined);
   const invoke = (name, id, args) => host.tools.get(name).execute(id, args, null, null, ctx);
@@ -131,8 +137,17 @@ test("native Goal activation supplies a Steward receipt, then completion returns
   assert.doesNotMatch(receipt.content[0].text, /canStop|autopilot/);
   station.onOfficialGoalUpdated({ id: "objective", status: "completed" }, { enabled: false });
   assert.equal(station.stewardMode(), "native");
+  const answer = { role: "assistant", content: [{ type: "text", text: "Done." }] };
   const native = { role: "user", content: "ls" };
-  assert.deepEqual(station.onContext([receipt, native], ctx).messages, [native]);
+  const history = [receipt, answer];
+  const boundary = station.prepareRequest(ctx, answer, { prefix: history, pending: [native] });
+  assert.match(boundary.content[0].text, /^mode: NATIVE/);
+  const outbound = [...history, boundary, native];
+  assert.deepEqual(station.onContext(outbound, ctx).messages, outbound);
+  assert.equal(station.prepareRequest(ctx, native, { prefix: outbound, pending: [] }), null);
+  station.onOfficialModeChanged(null, { id: "another-goal", status: "active" });
+  assert.match(station.prepareRequest(ctx, native, { prefix: outbound, pending: [] }).content[0].text, /^mode: STEWARD/m);
+  assert.deepEqual(station.onContext(outbound, ctx).messages, outbound);
 });
 
 test("a model-created native Goal does not opt into Lite2", async () => {
@@ -202,13 +217,24 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   assert.doesNotMatch(stewardText, /\bcontinue\b|scope_join|scope_return|canStop|autopilot/);
 
   // Step 1: Steward opens read-only sync investigation, then hands off with break.
-  assert.equal((await invoke("todo", "inv-1", {
+  const invStart = await invoke("todo", "inv-1", {
     mode: "sync", role: "steward", task: "Pin contracts and disjoint files", budget: { kind: "turns", turns: 4 },
-  })).details.result.role, "steward");
+  });
+  assert.equal(invStart.details.result.role, "steward");
+  assert.match(invStart.content[0].text, /Entered sync Steward investigation in this same session[\s\S]*bare read on code files returns folded declarations only/);
   const investigateText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   assert.match(investigateText, /mode: INVESTIGATE/);
-  assert.match(investigateText, /Investigate read-only[\s\S]*fork point that feeds both QA and DevOps through the shared prefix[\s\S]*never do a token skim here and push real investigation into DevOps[\s\S]*only the first edit remains \(itching to write\)[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
-  assert.equal((await invoke("break", "inv-done", { report: "parseExpr(src) -> AST; QA owns tests/*, DevOps owns src/*" })).details.result.mode, "dispatch");
+  assert.match(investigateText, /Investigate read-only[\s\S]*fork point that feeds both QA and DevOps through the shared prefix[\s\S]*never do a token skim here and push real investigation into DevOps[\s\S]*bare read\(\{ path \}\) on code files folds function bodies[\s\S]*only the first edit remains \(itching to write\)[\s\S]*async QA RED todos alongside sync DevOps GREEN/);
+  // Subsequent turns inside the same INVESTIGATE scope emit the compact 1-line anchor instead of repeating the full guide wall.
+  station.onAssistantMessage({ role: "assistant", stopReason: "toolUse", content: [] }, ctx);
+  station.noteScopeRequest();
+  const investigateTurn2 = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
+  assert.ok(investigateTurn2.includes(stewardCompactGuide("INVESTIGATE")));
+  assert.ok(!investigateTurn2.includes(stewardReceiptGuide("INVESTIGATE")));
+  const invBreak = await invoke("break", "inv-done", { report: "parseExpr(src) -> AST; QA owns tests/*, DevOps owns src/*" });
+  assert.equal(invBreak.details.result.mode, "dispatch");
+  assert.match(invBreak.content[0].text, /Scope exited in this same session/);
+  assert.doesNotMatch(invBreak.content[0].text, /parseExpr\(src\) -> AST/);
 
   // Step 2: Same-turn horizontal async QA RED fan-out followed immediately by sync DevOps GREEN.
   assert.equal((await invoke("todo", "qa-core", {
@@ -217,9 +243,12 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   assert.equal((await invoke("todo", "qa-edge", {
     mode: "async", role: "qa", path: "/parser/edge-red", task: "TDD RED error cases in tests/parser-edge.test.mjs", budget: { kind: "turns", turns: 8 },
   })).details.result.started, true);
-  assert.equal((await invoke("todo", "dev-green", {
+  const devStart = await invoke("todo", "dev-green", {
     mode: "sync", role: "devops", task: "Implement GREEN in src/parser.mjs", budget: { kind: "turns", turns: 10 },
-  })).details.result.role, "devops");
+  });
+  assert.equal(devStart.details.result.role, "devops");
+  assert.match(devStart.content[0].text, /Entered sync DevOps in this same session[\s\S]*Do NOT re-read unchanged files on turn 1 or repeat bare read calls/);
+  assert.doesNotMatch(devStart.content[0].text, /Implement GREEN in src\/parser\.mjs/);
   assert.equal(launched.length, 2);
   assert.equal((await invoke("todo", "nested-blocked", {
     mode: "async", role: "qa", path: "/parser/late", task: "blocked inside sync", budget: { kind: "turns", turns: 3 },
@@ -227,16 +256,23 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
 
   const devopsText = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
   assert.match(devopsText, /mode: DEVOPS/);
+  assert.match(devopsText, /EXACT SAME session and transcript prefix as Steward investigation[\s\S]*never re-read unchanged files on turn 1 or repeat a bare read already in context/);
   assert.match(devopsText, /DevOps is for decisive execution, not deferred reconnaissance[\s\S]*entered after a shallow skim[\s\S]*call break now/);
   assert.match(devopsText, /never files owned by running QA[\s\S]*do not wait or poll for QA inside a sync scope/);
   assert.match(devopsText, /run the QA-authored tests and necessary regressions/);
+  station.onAssistantMessage({ role: "assistant", stopReason: "toolUse", content: [] }, ctx);
+  station.noteScopeRequest();
+  const devopsTurn2 = station.prepareRequest(ctx, null, { prefix: [], pending: [] }).content[0].text;
+  assert.ok(devopsTurn2.includes(stewardCompactGuide("DEVOPS")));
+  assert.ok(!devopsTurn2.includes(stewardReceiptGuide("DEVOPS")));
 
   const qaGuide = stewardReceiptGuide("QA");
-  assert.match(qaGuide, /craftsmanship[\s\S]*ferocious, audacious master leaving nothing on the table until nothing remains worth changing/);
+  assert.match(qaGuide, /craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance[\s\S]*ferocious, audacious master leaving nothing on the table until nothing remains worth changing/);
   assert.match(qaGuide, /Be ferocious: aim to falsify[\s\S]*Be audacious: derive adversarial minimal counterexamples/);
   assert.match(qaGuide, /only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
   assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command/);
-  assert.match(launched[0].receipt, /ferocious, audacious craftsmanship/);
+  assert.match(launched[0].receipt, /ferocious, audacious craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance/);
+  assert.ok(!/scope_join|reviewer|invariant/.test(launched[0].receipt));
 
   // Step 3: DevOps breaks after GREEN; outer Steward parks while QA is still running, then wakes on report.
   assert.equal((await invoke("break", "dev-green-done", { report: "GREEN written in src/parser.mjs" })).details.result.mode, "dispatch");

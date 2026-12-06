@@ -1,8 +1,11 @@
 # Herdchestra Lite2
 
-**版本 16.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
+**版本 17.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
 
 普通请求保持 OMP 原生行为。只有模型主动成功调用 `todo`，或用户启用原生 `/goal` 时，Lite2 才接管；普通请求不插入调度回执。
+
+常驻提示词里有一份 constitution：anti-Goodhart、candor、Chesterton's fence、
+DRY/KISS、验证经济学、记录与沟通。它不是开关；`/herd` 只剩 `chinese`。
 
 Steward 先接收就绪报告，再派工。黄金工作流：Steward 同步调研，QA 异步写测试，
 DevOps 同步写实现，最后由 DevOps 集成和验收。QA 的路径只是工单标签，不编码

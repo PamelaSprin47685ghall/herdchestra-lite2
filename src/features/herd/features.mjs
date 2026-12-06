@@ -1,24 +1,17 @@
-// Feature switches: the single source of truth for /herd.
-// Pure data and pure functions. No I/O.
-
-export const META_SKILLS_SENTINEL = "@metaSkills";
+// Feature switches: the remaining live switch for /herd.
+//
+// The constitution is not a switch. Its protocol-neutral stance is injected in
+// every managed prompt and its Steward application is injected for the flat
+// Steward protocol; see resources/prompts/constitution.md. Only the Chinese
+// reminder still varies by session, and it reaches the model through the
+// receipt, never through the system-prompt bytes. Pure data and pure functions:
+// no I/O.
 
 function freezeFeature(definition) {
 	const states = Object.freeze(definition.states.slice());
-	const sections = definition.sections
-		? Object.freeze(
-			Object.fromEntries(
-				Object.entries(definition.sections).map(([state, keys]) => [
-					state,
-					Object.freeze(keys.slice()),
-				]),
-			),
-		)
-		: undefined;
 	return Object.freeze({
 		...definition,
 		states,
-		...(sections ? { sections } : {}),
 	});
 }
 
@@ -26,49 +19,6 @@ export const FEATURES = Object.freeze({
 	chinese: freezeFeature({
 		states: ["off", "on"],
 		fallback: "on",
-		sections: { on: ["chinese.on"] },
-	}),
-	testing: freezeFeature({
-		states: ["off", "no-red", "lean"],
-		fallback: "off",
-		sections: {
-			"no-red": ["testing.no-red"],
-			lean: ["testing.no-red", "testing.lean"],
-		},
-	}),
-	constitution: freezeFeature({
-		states: ["off", "core", "full"],
-		fallback: "full",
-		sections: {
-			core: ["constitution.core"],
-			full: ["constitution.core", "constitution.full"],
-		},
-	}),
-	framing: freezeFeature({
-		states: ["off", "plan", "full"],
-		fallback: "off",
-		sections: {
-			plan: ["framing.plan"],
-			full: ["framing.plan", "framing.full"],
-		},
-	}),
-	scope: freezeFeature({
-		states: ["off", "adaptive", "aggressive", "hard"],
-		fallback: "hard",
-		sections: {
-			adaptive: ["scope.adaptive"],
-			aggressive: ["scope.aggressive"],
-			hard: ["scope.hard"],
-		},
-	}),
-	workspace: freezeFeature({
-		states: ["off", "clean", "personal", "full"],
-		fallback: "clean",
-		sections: {
-			clean: ["workspace.clean"],
-			personal: ["workspace.personal"],
-			full: ["workspace.personal", META_SKILLS_SENTINEL],
-		},
 	}),
 });
 
@@ -230,30 +180,4 @@ export function parseGoalCommand(args = "") {
 	const text = (typeof args === "string" ? args : String(args ?? "")).trim();
 	if (text === "") return { ok: true, kind: "off", text: "" };
 	return { ok: true, kind: "goal", text };
-}
-
-export function featureSections(features = {}) {
-	const values = normalizeFeatures(features);
-	const out = [];
-	for (const name of FEATURE_NAMES) {
-		const definition = FEATURES[name];
-		if (!definition.sections) continue;
-		const keys = definition.sections[values[name]];
-		if (!keys) continue;
-		for (const key of keys) out.push(key);
-	}
-	return out;
-}
-
-export function sectionKeys() {
-	const keys = new Set();
-	for (const definition of Object.values(FEATURES)) {
-		if (!definition.sections) continue;
-		for (const stateKeys of Object.values(definition.sections)) {
-			for (const key of stateKeys) {
-				if (key !== META_SKILLS_SENTINEL) keys.add(key);
-			}
-		}
-	}
-	return [...keys].sort();
 }

@@ -5,12 +5,10 @@
 // depending on the host adapter.
 
 import { loadDoc, placeholderNames } from "./index.mjs";
-import { metaSkillsSection } from "./skills.mjs";
-import { featureSections, META_SKILLS_SENTINEL } from "../features/herd/features.mjs";
 import { renderCapabilitiesDts } from "../tools/js-protocol.mjs";
 
 const system = loadDoc("system");
-const featuresDoc = loadDoc("features");
+const constitution = loadDoc("constitution");
 const forkJoin = loadDoc("tools/fork-join");
 
 const systemPromptStart = "<!-- herdchestra-lite2:system-prompt v1 -->";
@@ -42,23 +40,17 @@ function controlPlaneSkill() {
 }
 
 /**
- * The enabled policy sections, in FEATURES declaration order. The sentinel
- * expands to the meta-skill block, so workspace=full carries the three writing
- * skills and every other profile carries none of them.
+ * The constitution is not a switch. Its protocol-neutral stance reaches every
+ * managed prompt; the Steward application reaches only the flat Steward
+ * protocol. These bytes never depend on the request or on a session feature, so
+ * an owner and a forked scope still share one prefix.
  */
-function featureBlocks(options = {}) {
-	const blocks = [];
-	for (const key of featureSections(options.features)) {
-		if (key === META_SKILLS_SENTINEL) {
-			blocks.push(metaSkillsSection);
-			continue;
-		}
-		const text = featuresDoc[key];
-		if (text === undefined) throw new Error(`Missing feature prompt section: ${key}`);
-		blocks.push(text);
-	}
-	return blocks;
-}
+const stewardIntro = [
+	"Ordinary requests use native tools and finish with a normal reply.",
+	"Lite2 is opt-in: only an active native Goal or a successful optional todo dispatch enters the workshop.",
+	"Break is the only way to exit a scope; it is not needed to finish an ordinary reply.",
+	"If Lite2 engages, follow its current state receipt.",
+].join(" ");
 
 // The tool declarations are compiled from the confiscated tools' own JSON
 // schemas. One cache per tool-name set: a host that adds or drops a tool
@@ -85,20 +77,26 @@ function capabilitiesSection(options = {}) {
 }
 
 /**
- * Build the managed block: persistent rules, the enabled policy sections, the
- * one scope-and-relay section, then the tool declarations. Nothing in the block
- * depends on the request, so an owner and a forked scope share the same bytes.
- * The block is replaced between its markers on every injection, so a second
- * call returns the same string instead of appending.
+ * Build the managed block: the stance, the protocol rules, and the tool
+ * declarations. Nothing in the block depends on the request, so an owner and a
+ * forked scope share the same bytes. The block is replaced between its markers
+ * on every injection, so a second call returns the same string instead of
+ * appending.
  */
 function managedBlock(options = {}) {
-	if (options.steward14 === true) return `${systemPromptStart}
-Ordinary requests use native tools and finish with a normal reply. Lite2 is opt-in: only an active native Goal or a successful optional todo dispatch enters the workshop. Break is the only way to exit a scope; it is not needed to finish an ordinary reply. If Lite2 engages, follow its current state receipt.
+	if (options.steward14 === true) {
+		return `${systemPromptStart}
+${stewardIntro}
+
+${constitution.core}
+
+${constitution.steward}
 ${systemPromptEnd}`;
+	}
 	const capabilities = capabilitiesSection(options);
 	return `${systemPromptStart}\n${[
 		persistentOperatingSkill,
-		...featureBlocks(options),
+		constitution.core,
 		scopeRules,
 		controlPlaneSkill(),
 		capabilities,

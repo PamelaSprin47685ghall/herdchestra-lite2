@@ -28,7 +28,7 @@ No `intent` or `fsm` alias, no `devops` role alias, no dual-read, no compatibili
 
 ### Do not rename
 
-- `src/station/gates.mjs`, `src/station/domain/tool-call-ledger.mjs`, `resources/prompts/features.md` (`constitution.core` / `constitution.full`) — there `intent` is the plain English word.
+- `src/station/gates.mjs`, `src/station/domain/tool-call-ledger.mjs`, `resources/prompts/constitution.md` (`## core`, `### Anti-Goodhart`) — there `intent` is the plain English word.
 - `host-omp-ui/web/**` — `ScrollIntent` is a different concept.
 
 ## Ledger

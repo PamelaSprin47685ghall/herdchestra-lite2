@@ -1,3 +1,20 @@
+const NATIVE_BOUNDARY = "steward:native-boundary";
+
+/** End scoped guidance without removing any receipt already in the prompt prefix. */
+export function nativeStewardBoundary(messages) {
+  const prior = messages.findLast(message => message?.herdSkill === true);
+  if (!prior || prior.capSig === NATIVE_BOUNDARY) return null;
+  return {
+    role: "user",
+    content: [{ type: "text", text: "mode: NATIVE\nEarlier Lite2 receipts describe completed work, not the current mode. Use the normal host tools; no scope is open. Start a todo only if this request needs one." }],
+    attribution: "agent",
+    timestamp: Date.now(),
+    herdSkill: true,
+    capSig: NATIVE_BOUNDARY,
+    capKeys: [],
+  };
+}
+
 // Exclude a suppressed Goal completion from the provider, not the audit history.
 // Drop only its matched tool pair. Never send an orphan tool call/result.
 export function withoutParkedGoal(messages, knownIds = new Set()) {

@@ -19,7 +19,30 @@ export function createProjectionState() {
 		// The directory snapshot this projection printed; the next receipt stages
 		// it as the baseline candidate.
 		lastDirMeta: null,
+		// The Steward mode whose full guide has already been answered by a real
+		// assistant turn in the current scope, plus the mode staged on this probe.
+		settledGuideMode: null,
+		stagedGuideMode: null,
 	};
+}
+
+export function shouldEmitModeGuide(state, mode) {
+	if (!mode) return false;
+	const emit = state?.settledGuideMode !== mode;
+	if (state) state.stagedGuideMode = mode;
+	return emit;
+}
+
+export function settleModeGuide(state, message) {
+	if (!state || message?.role !== "assistant") return;
+	if (message.stopReason === "aborted" || message.stopReason === "error") return;
+	if (state.stagedGuideMode) state.settledGuideMode = state.stagedGuideMode;
+}
+
+export function resetModeGuide(state) {
+	if (!state) return;
+	state.settledGuideMode = null;
+	state.stagedGuideMode = null;
 }
 
   /** The frozen projection for this beat. */

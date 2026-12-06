@@ -425,7 +425,6 @@ describe("src/station — 模型键、去重环与能力投影 (ST-MODEL-1, ST-D
 		const allIdle = projectCapabilities({
 			isChild: false,
 			role: "manager",
-			featureScope: "hard",
 			scopesDelta: { "/": "running | m1 | 10k+ / 200k" },
 			runningByRole: { manager: 1, reviewer: 0, editor: 0, inspector: 0 },
 		}).state;
@@ -434,7 +433,6 @@ describe("src/station — 模型键、去重环与能力投影 (ST-MODEL-1, ST-D
 		const reviewerOnly = projectCapabilities({
 			isChild: false,
 			role: "manager",
-			featureScope: "hard",
 			scopesDelta: { "/": "running | m1 | 10k+ / 200k" },
 			runningByRole: { manager: 3, reviewer: 0, editor: 10, inspector: 10 },
 		}).state;

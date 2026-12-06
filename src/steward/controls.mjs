@@ -58,9 +58,12 @@ export async function executeStewardControl(name, args, station, { dispatch, del
         const phase = args.role === "devops" ? "develop" : "investigate";
         if (!station.investigate(phase)) return errorResult("SCOPE_BUSY", "Cannot start another scope.");
         station.setAllowance?.(turns);
-        const verb = phase === "develop" ? "Implement or integrate with host-approved edit tools" : "Investigate read-only";
-        return textResult(verb + " in this same session. Async reports wait until break.", {
-          result: { mode: "sync", role: args.role, task },
+        station.resetGuide?.();
+        const text = phase === "develop"
+          ? "Entered sync DevOps in this same session: every earlier read, grep, and tool result from Steward investigation above is STILL live in your context. Do NOT re-read unchanged files on turn 1 or repeat bare read calls; edit directly from the lines already in context, and read only specific omitted line ranges (path:start-end or :raw) when an earlier bare read folded a function body. Async QA reports wait until break."
+          : "Entered sync Steward investigation in this same session (shared transcript prefix). Read target edit regions with explicit line ranges (path:start-end) or :raw—bare read on code files returns folded declarations only and leaves DevOps without exact edit anchors. Async reports wait until break.";
+        return textResult(text, {
+          result: { mode: "sync", role: args.role, sameSession: true },
         });
       }
       if (args.role !== "qa" || !stewardPath(args.path)) {
@@ -78,8 +81,9 @@ export async function executeStewardControl(name, args, station, { dispatch, del
         return await deliver(report);
       }
       if (!station.breakInvestigation()) return noScope();
+      station.resetGuide?.();
       const report = typeof args?.report === "string" ? args.report.trim() : "";
-      return textResult("Scope exited. The outer Steward can now open a new todo.", {
+      return textResult("Scope exited in this same session (all prior read/grep results remain in context). Open the next todo now.", {
         result: { mode: "dispatch", next: "Use todo for the next scope.", ...(report ? { report } : {}) },
       });
     }

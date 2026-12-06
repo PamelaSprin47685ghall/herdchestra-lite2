@@ -17,6 +17,9 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
       station.stewardAllowance.reset(turns);
       station.stewardPanhandle = false;
     },
+    resetGuide() {
+      station.resetStewardGuide?.();
+    },
   };
   if (!worker && name === "todo") {
     const reports = station.stewardDrain();

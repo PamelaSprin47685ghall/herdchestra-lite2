@@ -17,8 +17,6 @@ point. omp loads this package; the core is its dependency.
 | `src/host/host-tickets.mjs` | the tickets whose body is a host call: steer, prompt, tool activation, scoped model switch |
 | `src/host/branch-session.mjs` | child session creation, over the shared SessionManager |
 
-Skills are not a host asset. The core carries them under `resources/skills/` and inlines every body into the managed system prompt.
-
 Everything else — stations, pure tickets, the scope ledger, relay, prompts,
 and the prompt documents under `resources/` — belongs to the core package and
 is imported by name:

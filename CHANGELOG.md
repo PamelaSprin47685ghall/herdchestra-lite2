@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.7]
+
+- Expand the QA guide’s coverage checklist and exact assertion criteria while retaining table-driven checks for meaningful requirement combinations.
+
 ## [17.0.6]
 
 - Ask QA to derive minimal counterexamples from each domain’s real invariants, prioritizing combinations that expose hidden coupling rather than following a generic checklist.

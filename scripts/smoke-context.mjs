@@ -281,7 +281,7 @@ async function checkRootRewindE2E({ createMockModel }) {
 				path: extPath,
 				resolvedPath: extPath,
 				factory: async (pi) => {
-					wired = await activate(pi);
+					wired = await activate(pi, { ...process.env, HERD_STEWARD_14: "0" });
 				},
 				error: null,
 			},

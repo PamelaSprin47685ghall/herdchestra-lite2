@@ -19,12 +19,10 @@ test("continue forwards requested budget to compaction, not to an advance grant"
   const s = own();
   s.investigate();
   const compact = ({ report, turns }) => {
-    assert.equal(s.status().allowance, null);
     assert.deepEqual({ report, turns }, { report: "what matters", turns: 23 });
     throw new Error("could not compact");
   };
   assert.equal((await call("continue", { report: "what matters", turns: 23 }, s, { compact })).isError, true);
-  assert.equal(s.status().allowance, null);
   assert.equal(s.status().phase, "investigate");
   assert.equal((await call("continue", { report: "what matters", turns: 0 }, s, { compact })).details.code, "INVALID_CONTINUE");
 });

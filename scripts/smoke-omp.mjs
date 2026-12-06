@@ -244,7 +244,7 @@ const { activate } = await import("../host-omp/src/main.mjs");
 const harness = fakePi();
 
 await check("activate() completes", async () => {
-	await activate(harness.pi);
+	await activate(harness.pi, { ...process.env, HERD_STEWARD_14: "0" });
 	return "no throw";
 });
 

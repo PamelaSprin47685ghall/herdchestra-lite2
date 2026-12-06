@@ -2,8 +2,15 @@
 // It emits real OMP message events, not HTTP or a production model request.
 import { appendFileSync } from "node:fs";
 let steps = 0;
-const script = [
+const asyncFixture = process.env.LITE2_FIXTURE_CASE === "async";
+const script = asyncFixture ? [
+  ["todo", { mode: "async", name: "implementation", task: "Produce worker report ALPHA." }],
+  ["todo", { mode: "async", name: "verification", task: "Produce worker report BETA." }],
+  ["goal", { op: "complete" }],
+] : [
+  ["bash", { command: "printf 'fixture allowed bash'" }],
   ["todo", { mode: "sync", task: "Investigate the fake fixture." }],
+  ["write", { path: process.env.LITE2_FIXTURE_WRITE ?? "/tmp/lite2-fixture-should-not-write", content: "must not run" }],
   ["continue", { report: "Done with the first fixture pass; break next.", turns: 7 }],
   ["break", {}],
   ["goal", { op: "complete" }],
@@ -26,11 +33,27 @@ export default function activate(pi) {
     }],
     streamSimple(model, context) {
       const tools = (context?.tools ?? []).map(tool => tool.name);
-      const isSteward = tools.includes("todo") && tools.includes("break") && tools.includes("continue");
-      const next = isSteward ? script[steps++] : null;
+      const texts = (context?.messages ?? []).map(m =>
+        typeof m.content === "string" ? m.content : (m.content ?? []).map(b => b.text ?? "").join(" "),
+      );
+      const latest = texts.slice(-6).join("\n");
+      const sideChannel = latest.includes("Ephemeral side-channel turn") ||
+        /<title-request>|<composer-prediction>/.test(latest);
+      const isSteward = !sideChannel && tools.includes("todo") && tools.includes("break") && tools.includes("continue");
+      const workerTask = texts.findLast(t => /Produce worker report (ALPHA|BETA)\./.test(t) &&
+        (/Profession|Scope|Process/.test(t) || /You are a worker/.test(t)));
+      const marker = workerTask?.match(/Produce worker report (ALPHA|BETA)\./)?.[1];
+      const isWorker = asyncFixture && !sideChannel && Boolean(marker);
+      const next = isWorker ? ["break", { report: `fixture settled ${marker}` }]
+        : isSteward ? script[steps++] ?? (
+          asyncFixture && latest.includes("Async work settled.") &&
+          !latest.includes("Status: complete") ? ["goal", { op: "complete" }] : null
+        ) : null;
       if (process.env.LITE2_FIXTURE_TRACE) appendFileSync(
         process.env.LITE2_FIXTURE_TRACE,
-        JSON.stringify({ step: next?.[0] ?? null, tools, api: model.api,
+        JSON.stringify({ step: next?.[0] ?? null, worker: isWorker ? marker : null, sideChannel, tools, api: model.api,
+          localTurns: Number(latest.match(/localTurns:\s*(\d+)/)?.[1] ?? -1),
+          seenReports: ["ALPHA", "BETA"].filter(id => texts.some(t => t.includes(`fixture settled ${id}`)) && !isWorker),
           recentFrames: (context?.messages ?? []).slice(-5).map(m => ({
             role: m.role, text: typeof m.content === "string" ? m.content.slice(0, 150)
               : m.content?.map(b => b.text ?? b.name ?? "").join("").slice(0, 150),
@@ -49,6 +72,7 @@ export default function activate(pi) {
       };
       return {
         async *[Symbol.asyncIterator]() {
+          if (isWorker) await new Promise(resolve => setTimeout(resolve, marker === "ALPHA" ? 1500 : 2100));
           yield { type: "start", partial: { ...message, content: [] } };
           if (next) yield { type: "toolcall_end", contentIndex: 0, toolCall: content, partial: message };
           else yield { type: "text_end", contentIndex: 0, content: content.text, partial: message };

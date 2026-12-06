@@ -41,7 +41,11 @@ export async function activate(pi, env = process.env) {
 	}
 	const diagnosis = await installCapture(pi, builtinExecutor);
 	const pricingCatalog = await loadPricingCatalog();
-	const wired = wireExtension(pi, pricingCatalog, diagnosis, env);
+	// v14 is the host default. The opt-out is retained for reading or finishing
+	// sessions created by the 13.x protocol, not an advertised 14.0 tool.
+	const wired = wireExtension(pi, pricingCatalog, diagnosis, {
+		...env, HERD_STEWARD_14: env.HERD_STEWARD_14 ?? "1",
+	});
 	installStatus(pi, {
 		diagnostics: { total: diagnosticsTotal },
 		ports: wired.ports,

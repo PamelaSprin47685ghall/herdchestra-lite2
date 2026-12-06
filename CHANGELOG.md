@@ -4,6 +4,21 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [14.0.0]
+
+- Flat Steward: native `todo` opens a same-session investigation or dispatches
+  one direct async worker. Completed async reports wake a parked Steward and
+  never interrupt a synchronous scope. No model-facing nested paths, snapshot
+  handles, scope join or broadcast.
+- `break` delivers normally. `continue` compacts the same session and requests
+  local turn allowance without resetting usage or cost. Overage still runs
+  with a panhandle receipt.
+- Native `/goal` owns completion. A premature completion parks while workers
+  run. Tool pairs for suppressed completion stay out of subsequent prompts.
+- Steward mutation paths are gated at the host; otherwise allowed root read
+  and Bash calls return actual results with a warning.
+- Retain 13.x for old sessions with `HERD_STEWARD_14=0`.
+
 ## [13.1.2] — 2026-12-01
 
 ### Fixed

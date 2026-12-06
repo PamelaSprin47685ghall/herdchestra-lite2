@@ -1,3 +1,4 @@
+import { RETURN_OATH_KEY, RETURN_OATH_VALUE, RETURN_OATH_CONTINUE } from "../station/domain/handoff.mjs";
 import { executeStewardControl } from "./controls.mjs";
 import { stewardFlight } from "./flight.mjs";
 import { forkTicket, returnTicket } from "../tools/tickets.mjs";
@@ -33,13 +34,13 @@ export function stewardControlTicket(station, name, args, { callId, ctx, signal,
       return { ...reply, details: { ...reply.details, result: { started: true } } };
     },
     deliver: (report) => returnTicket(station, callId, {
-      oath: "seal", dafny: report || "Work completed without a separate report.",
+      [RETURN_OATH_KEY]: RETURN_OATH_VALUE, dafny: report || "Work completed without a separate report.",
     }, ctx, signal, {}, frameId),
     compact: async ({ report, turns }) => {
       if (!station.stewardAllowance.stage(callId, turns)) {
         return errorResult("CONTINUE_PENDING", "A context compaction is already pending.");
       }
-      const result = await returnTicket(station, callId, { oath: "continue", dafny: report }, ctx, signal, {}, frameId);
+      const result = await returnTicket(station, callId, { [RETURN_OATH_KEY]: RETURN_OATH_CONTINUE, dafny: report }, ctx, signal, {}, frameId);
       if (result?.isError || result?.details?.stopLoop !== true) station.stewardAllowance.settle(callId, false);
       return result;
     },

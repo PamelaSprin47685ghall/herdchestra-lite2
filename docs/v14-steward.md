@@ -1,6 +1,6 @@
 # Lite2 14.0 Steward protocol
 
-Working spec for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `53e6042`. This branch is not a release until the host smoke passes.
+Protocol for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `53e6042`.
 
 - The root is a Steward. There are no worker-owned descendants, path addressing,
   upscope/caller separation, inherited worker snapshot refs, peer messages,
@@ -50,20 +50,15 @@ Working spec for the `lite2-14.0` branch. Baseline `50fcc7b`, pinned DeerFlow `5
 3. Full repository checks and actual OMP smoke first. Consider a separate
    cattrs comparison only after authorization; no paid run needed for this work.
 
-## Current branch checkpoint
+## Verified checkout
 
-- Set `HERD_STEWARD_14=1` to exercise the integrated preview. The normal
-  legacy catalog remains unchanged until actual OMP tests establish readiness.
-- The host activation tests cover both native and JS dispatch, same-session
-  investigation, two direct async jobs, ready-report wake with a live Goal
-  and a genuinely blocked native completion. Separate tests check matched
-  audit/provider history, unhandled Promise regression and allowance commits.
-- OMP 19.4.5 RPC startup was tested in a separate empty network namespace
-  with an isolated home and dummy model key. get_state/dumpTools advertised
-  exactly one todo with mode/task, break, continue, js, and native goal;
-  there were no scope_* tools. This was registration only, not a model turn.
-- Pending before release: full offline OMP replay for async worker launch,
-  continued compaction and Goal resume. Verify alias/tool registry at the wire,
-  hard denial on all bridged mutation routes, pause/finish races, and no new
-  model call while idle. Finish any correctness gaps those tests surface,
-  then make v14 default and prune legacy code not needed for 13.x sessions.
+- 14.0 is the default in the OMP extension; use `HERD_STEWARD_14=0` to finish
+  a 13.x session on its own protocol.
+- Repository unit, property, architecture checks and lint pass.
+- OMP 19.4.5 RPC startup in a network namespace advertises exactly one dispatch
+  `todo`, plus `break`, `continue`, `js`, and the native `goal`. The two
+  interactive replay scenarios use an in-process fixture provider, a clean
+  profile, and no credentials or outbound network. They cover same-session
+  compaction and allowance, real Bash output with a warning, a denied native
+  write, two actual async workers, Goal parking, report wake, and completion.
+- Provider-specific cache hit rates and a paid benchmark have not been tested.

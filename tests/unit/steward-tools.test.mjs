@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stewardToolPolicy, withStewardWarning } from "../../src/steward/tools.mjs";
+import { stewardToolPolicy, withStewardWarning } from "../../host-omp/src/host/steward-tools.mjs";
 
 test("Steward write tools and LSP mutators stay hard-denied in both modes", () => {
   for (const phase of ["dispatch", "investigate"]) {

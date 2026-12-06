@@ -36,7 +36,7 @@ function context() {
 
 test("actual host activation for the preview drives one native/JS Steward session", async () => {
   const host = wireFakeHost(), ctx = context();
-  const { engine } = await activate(host.pi, { HERD_STEWARD_14: "1" });
+  const { engine } = await activate(host.pi, {});
   assert.deepEqual([...host.tools.keys()], ["js", "todo", "break", "continue"]);
   assert.equal(host.commands.has("herd-goal"), false);
   const station = engine.station(ctx);

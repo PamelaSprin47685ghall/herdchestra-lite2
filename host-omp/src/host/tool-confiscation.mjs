@@ -26,7 +26,7 @@ import { sessionOf, jsonSchemaOf, cwdOf } from "./adapter.mjs";
 import { abortedError, isWriteTool, serializeWrite } from "./write-serialization.mjs";
 import { record } from "./diagnostics.mjs";
 import { executeWrappedGoalTool } from "./tickets/goal.mjs";
-import { stewardToolPolicy, withStewardWarning } from "../../../src/steward/tools.mjs";
+import { stewardToolPolicy, withStewardWarning } from "./steward-tools.mjs";
 
 const JS_TOOL_NAME = "js";
 

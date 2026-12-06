@@ -110,7 +110,7 @@ function fakeHost() {
 }
 
 const host = fakeHost();
-const wired = await activate(host.pi);
+const wired = await activate(host.pi, { ...process.env, HERD_STEWARD_14: "0" });
 
 const bareManager = memoryManager("bare-session");
 const bareCtx = {

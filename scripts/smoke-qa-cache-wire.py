@@ -4,10 +4,11 @@ Run from the repository root with no external network:
   unshare -Urn bash -c 'ip link set lo up; exec python3 "$@"' wire \
     scripts/smoke-qa-cache-wire.py "$PWD" /path/to/bun /path/to/omp/cli.js
 """
-import sys,json,subprocess,tempfile,threading,time
+import os,sys,json,subprocess,tempfile,threading,time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 repo,bun,cli=sys.argv[1:4]
+cache_key_enabled=os.environ.get("LITE2_FIXTURE_CACHE_KEY","0")=="1"
 frames=[]
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
@@ -43,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
 srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 with tempfile.TemporaryDirectory() as h:
- Path(h,'models.yml').write_text(json.dumps({'providers':{'kw92':{'baseUrl':f'http://127.0.0.1:{srv.server_port}/v1','api':'openai-completions','auth':'none','models':[{'id':'lite2-wire-fixture','name':'Fixture','reasoning':True,'input':['text'],'contextWindow':100000,'maxTokens':4096}]}}}))
+ Path(h,'models.yml').write_text(json.dumps({'providers':{'kw92':{'baseUrl':f'http://127.0.0.1:{srv.server_port}/v1','api':'openai-completions','auth':'none','models':[{'id':'lite2-wire-fixture','name':'Fixture','reasoning':True,'input':['text'],'contextWindow':100000,'maxTokens':4096,'compat':{'supportsPromptCacheKey':cache_key_enabled}}]}}}))
  env=dict(HOME=h,PATH='/usr/bin:/bin',TERM='xterm-256color',PI_CODING_AGENT_DIR=h)
  cmd=[bun,cli,'--offline','--mode','rpc','--provider','kw92','--model','lite2-wire-fixture','--thinking','medium','--session-dir',h+'/sessions','--no-extensions','--no-skills','--approval-mode','yolo','--extension',repo+'/host-omp/src/main.mjs']
  with open(h+'/err','w+') as err,open(h+'/events','w+') as out:
@@ -69,5 +70,7 @@ print('changed tools',sorted(set(pt)^set(qt)),[(n,pt[n]['function'].get('paramet
 print('messages',len(p['messages']),len(q['messages']),next((i for i,(a,b) in enumerate(zip(p['messages'],q['messages'])) if a!=b),None))
 assert q['messages'][:len(p['messages'])]==p['messages'],'conversation prefix differs'
 assert p['tools']==q['tools'],'tool definitions differ'
+assert bool(p.get('prompt_cache_key')) == cache_key_enabled, 'unexpected owner cache route support'
+assert q.get('prompt_cache_key') == p.get('prompt_cache_key'), 'QA did not inherit the owner cache route'
 assert {k:v for k,v in p.items() if k not in ('messages', 'tools')} == {k:v for k,v in q.items() if k not in ('messages', 'tools')}, 'request configuration differs'
 print('PASS: identical serialized dispatch prefix and tools')

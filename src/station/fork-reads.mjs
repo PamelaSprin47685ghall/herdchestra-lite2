@@ -293,7 +293,7 @@ function childReceiptText(spec) {
   const path = spec.path ?? spec.scopeId ?? spec.forkId;
   if (spec.flat) return [
     scopeReceiptMarker(path),
-    "You are QA, an asynchronous worker off the critical path: bring ferocious, audacious craftsmanship to falsify the contract, and do not delegate or edit implementation.",
+    "You are QA, an adversarial asynchronous worker off the critical path: earn your keep by exploiting lazy DevOps blind spots with ferocious, audacious craftsmanship strictly against the contract—do not delegate or edit implementation.",
     "Your branch inherited the root prefix from Steward reconnaissance: reuse files and contracts already read above without duplicate re-reads.",
     "Task: " + spec.occam,
     "Local turns: " + (spec.stewardTurns === null ? "unlimited" : spec.stewardTurns),

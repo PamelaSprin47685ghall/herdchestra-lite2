@@ -209,7 +209,7 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   }
   assert.match(stewardText, /never map an implementation task straight to a monolithic DevOps todo, and an outer file or directory peek is not reconnaissance/);
   assert.match(stewardText, /skimping here to investigate later inside DevOps starves QA of context[\s\S]*invalidate QA's contract/);
-  assert.match(stewardText, /TDD RED[\s\S]*never just re-running old suites/);
+  assert.match(stewardText, /TDD RED[\s\S]*never polite happy-path checks or just re-running old suites/);
   assert.match(stewardText, /neither QA-vs-DevOps nor QA-vs-QA edits the same file/);
   assert.match(stewardText, /Shard QA horizontally/);
   assert.match(stewardText, /independently testable contract exists, test authoring is off the implementation critical path—do not wait for implementation to finish before dispatching async QA, and never open a sync DevOps implementation todo with zero async QA in flight unless you explicitly state concrete proof why no contract can be separated from the code/);
@@ -267,11 +267,13 @@ test("Golden Workflow receipts guide ordered high-concurrency TDD waves without 
   assert.ok(!devopsTurn2.includes(stewardReceiptGuide("DEVOPS")));
 
   const qaGuide = stewardReceiptGuide("QA");
-  assert.match(qaGuide, /craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance[\s\S]*ferocious, audacious master leaving nothing on the table until nothing remains worth changing/);
-  assert.match(qaGuide, /Be ferocious: aim to falsify[\s\S]*Be audacious: derive adversarial minimal counterexamples/);
+  assert.match(qaGuide, /as an adversary, not DevOps's cheerleader[\s\S]*inherited the root prefix from Steward reconnaissance[\s\S]*catching lazy or sloppy code red-handed[\s\S]*exploit DevOps's predictable blind spots[\s\S]*embarrassed immediately at integration/);
+  assert.match(qaGuide, /ferocious, audacious craftsmanship—leave nothing on the table until nothing remains worth changing/);
+  assert.match(qaGuide, /Be ferocious: hunt and falsify[\s\S]*Be audacious: weaponize the agreed contract into adversarial minimal counterexamples/);
   assert.match(qaGuide, /only your assigned test file\(s\)[\s\S]*never just re-run existing suites/);
   assert.match(qaGuide, /Use break to return only your report: exact test file path\(s\), runnable command/);
-  assert.match(launched[0].receipt, /ferocious, audacious craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance/);
+  assert.match(stewardCompactGuide("QA"), /ferocious, audacious adversary exploiting lazy DevOps blind spots/);
+  assert.match(launched[0].receipt, /adversarial asynchronous worker[\s\S]*exploiting lazy DevOps blind spots with ferocious, audacious craftsmanship[\s\S]*inherited the root prefix from Steward reconnaissance/);
   assert.ok(!/scope_join|reviewer|invariant/.test(launched[0].receipt));
 
   // Step 3: DevOps breaks after GREEN; outer Steward parks while QA is still running, then wakes on report.

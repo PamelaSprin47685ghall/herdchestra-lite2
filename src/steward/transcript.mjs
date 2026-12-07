@@ -6,7 +6,7 @@ export function nativeStewardBoundary(messages) {
   if (!prior || prior.capSig === NATIVE_BOUNDARY) return null;
   return {
     role: "user",
-    content: [{ type: "text", text: "mode: NATIVE\nEarlier Lite2 receipts describe completed work, not the current mode. Use the normal host tools; no scope is open. Start a todo only if this request needs one." }],
+    content: [{ type: "text", text: "mode: NATIVE\nEarlier Lite2 receipts describe completed work, not the current mode. Use the normal host tools; no scope is open." }],
     attribution: "agent",
     timestamp: Date.now(),
     herdSkill: true,

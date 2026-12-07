@@ -4,6 +4,10 @@ All notable changes to this extension. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.1.1]
+
+- Adopt the I2 prompt variant: remove eight passages from the constitution and the native-mode handoff, without changing scheduling behavior.
+
 ## [17.1.0]
 
 - Remove Lite2 work budgets, turn charging, and panhandle notices. Keep role and context boundaries, native Goal budgets, and usage reporting independent.

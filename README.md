@@ -1,6 +1,6 @@
 # Herdchestra Lite2
 
-**版本 17.0.0 · 在 OMP 会话里由一个 Steward 协调工作。**
+**在 OMP 会话里由一个 Steward 协调工作。**
 
 普通请求保持 OMP 原生行为。只有模型主动成功调用 `todo`，或用户启用原生 `/goal` 时，Lite2 才接管；普通请求不插入调度回执。
 
